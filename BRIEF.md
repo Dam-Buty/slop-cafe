@@ -269,7 +269,7 @@ slop-cafe/
 
 ## Plan de travail
 
-Le travail est découpé en lots, chacun suivi par une issue GitHub `[Lx]`. L'issue de suivi donne le graphe de dépendances.
+Le travail est découpé en lots, chacun suivi par une issue GitHub `[Lx]`. L'[issue de suivi #12](https://github.com/Dam-Buty/slop-cafe/issues/12) donne le graphe de dépendances et les règles pour travailler en parallèle.
 
 **L0 · Fondations (bloquant, à faire seul et en premier).** Squelette Hono, config validée au boot, runner de migrations, `app.ts` qui monte un routeur vide par module, bus interne, vitest et CI GitHub Actions, `GET /health`. Surtout : les **contrats** dans `src/contracts/` (types `SlopEvent`, `Manifest`, `Credits`, interface `EventStore`, interface du dépôt communautaire, événements du bus, forme des réponses API). Une fois L0 mergé, les contrats sont gelés. Un lot qui doit les changer le signale dans son issue au lieu de les modifier en douce.
 
