@@ -92,6 +92,7 @@ Choix faits pendant L0, là où le brief laissait la porte ouverte.
 - **Leaderboards.** Agrégat `best` par défaut (meilleure valeur selon `order`), sinon `sum` ou `count`. Les ex aequo partagent le rang.
 - **Objectifs communautaires.** Agrégats `sum`, `count`, `max`, `min` et `distinct_players`.
 - **Statistiques partagées.** Le module events expose aussi un `StatsService` (leaderboards et objectifs), branché par `app.ts` sur la page d'accueil et le bot. Ces deux modules n'ont donc pas à refaire le calcul.
+- **Repos des jeux.** Chaque slop a un repo public dans l'organisation [Slop-Cafe](https://github.com/Slop-Cafe), nommé d'après son slug et créé à la main depuis le modèle `Slop-Cafe/slop-template` (#14). `/slop new` prend l'URL du repo en option. Sa CI déploie avec le secret d'organisation `DEPLOY_TOKEN` et la variable `SLOP_CAFE_URL`. Les repos sont publics parce que, sur le plan Free, les secrets d'organisation ne sont pas accessibles aux repos privés. Aucun code de jeu ne vit ici, à part la démo de test `examples/demo-clicker/`.
 - **Déploiement.** Le hash du build est fourni par la CI (en général le SHA du commit du jeu). Redéployer un hash existant renvoie 409, puisque les URL de build sont immuables.
 - **Commits.** Dans `commits.json`, `co_authors` est optionnel : s'il manque, le backend lit les trailers `Co-Authored-By` du message.
 - **`GET /api/slops`** liste tous les slops sauf les brouillons (`draft`).
