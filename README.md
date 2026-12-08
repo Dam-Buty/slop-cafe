@@ -105,3 +105,15 @@ Choix faits pendant L0, là où le brief laissait la porte ouverte.
 - **Champs des leaderboards et objectifs** : une clé ou un chemin pointé (`stats.liters`) de caractères `[A-Za-z0-9_-]`. Seules les valeurs numériques JSON comptent (les chaînes et booléens sont ignorés).
 - **Objectifs mal déclarés** : un objectif invalide (champ manquant pour `sum`…) est ignoré avec un avertissement, sans masquer les autres.
 - **Leaderboards HTTP** : `limit` de 1 à 100, 10 par défaut. `GET /api/events` : `limit` de 1 à 1000, 100 par défaut.
+
+### SDK client (L2)
+
+- **Bundle généré et commité.** esbuild est une dépendance de dev : le bundle minifié est généré d'avance dans `src/sdk/bundle.generated.ts` (`npx tsx src/sdk/build.ts`) et servi tel quel en `GET /sdk.js`, sans outil de build à l'exécution. Un test échoue si ce fichier n'est plus à jour, un autre si le bundle dépasse 5 Ko (environ 4,3 Ko aujourd'hui).
+- **Cache court.** `/sdk.js` est servi avec `Cache-Control: public, max-age=300` et un ETag : les jeux le chargent sans numéro de version, une correction doit donc arriver vite chez les joueurs.
+- **Origine du backend.** Le SDK parle à l'origine d'où `/sdk.js` a été chargé. `Slop.init({ slop, build, endpoint })` permet de tester un jeu en local hors de `/play/:slug/b/:hash/`. Hors d'une telle URL et sans options, le SDK prévient une fois en console et n'envoie rien.
+- **Envoi.** Les événements partent par lots après 5 s, ou dès 20 en file, en lots de 100 au plus. Le corps est envoyé en `text/plain` (requête « simple », sans préflight CORS), comme le ferait `sendBeacon`. En cas d'erreur réseau ou 5xx, les événements restent en file (1 000 au plus, les plus anciens sautent) et l'envoi est retenté avec un délai croissant jusqu'à 60 s. Un 4xx abandonne le lot.
+- **Fermeture.** Au `pagehide` et quand l'onglet passe en arrière-plan (`visibilitychange`, le dernier moment fiable sur mobile), la file part par `sendBeacon`, en morceaux de 60 Kio au plus, avec repli sur `fetch` en `keepalive`.
+- **Heartbeat.** Toutes les 30 s, seul le temps où la page est visible compte, en secondes entières, le reste étant reporté au suivant. Un heartbeat partiel part aussi à la fermeture.
+- **Identité.** L'identifiant anonyme (`anon_` + 32 caractères hexadécimaux) est rangé en `localStorage` sous `slop-cafe.player`, commun à tous les slops : c'est ce qui permet la méta-progression. Sans `localStorage`, il vit en mémoire le temps de la page. `init()` interroge `GET /api/me` (3 s au plus) : un joueur connecté envoie ses événements sous son identifiant Discord. Le joueur est appliqué à l'envoi, si bien que les événements émis avant la réponse partent sous le bon identifiant.
+- **`Slop.login()` et `Slop.flush()`.** En plus de l'API du brief : `login()` redirige vers `/auth/discord` avec `return_to` et `anon_id`, pour que L6 rattache l'historique anonyme ; `flush()` envoie la file tout de suite (utile sur un écran de fin).
+- **Erreurs des développeurs.** Un type inconnu, un payload qui n'est pas un objet ou qui dépasse 4 Ko est abandonné avec un `console.warn`. Rien ne lève jamais d'exception vers le jeu.
