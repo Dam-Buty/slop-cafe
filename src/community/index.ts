@@ -5,13 +5,11 @@
 
 import type Database from 'better-sqlite3';
 import type { CommunityRepo } from '../contracts/community.js';
-import { InMemoryCommunityRepo } from '../testing/fakes.js';
+import { SqliteCommunityRepo } from './repo.js';
 
-/**
- * Creates the repository over `community.db` (schema: `./migrations/`).
- *
- * TODO(L3): replace this in-memory stub with the SQLite implementation.
- */
-export function createCommunityRepo(_db: Database.Database): CommunityRepo {
-  return new InMemoryCommunityRepo();
+export { SqliteCommunityRepo } from './repo.js';
+
+/** Creates the repository over `community.db` (schema: `./migrations/`). */
+export function createCommunityRepo(db: Database.Database): CommunityRepo {
+  return new SqliteCommunityRepo(db);
 }

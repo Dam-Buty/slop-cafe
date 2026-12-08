@@ -62,7 +62,7 @@ Chaque module expose une fabrique dans son `index.ts`, avec une signature fixée
 - `c.var.viewer` donne le visiteur courant (rempli par le middleware d'identité du module auth).
 - Les handlers peuvent lever les erreurs de `contracts/errors.ts` (`NotFoundError`, `ValidationError`…) : le gestionnaire global les transforme en réponse JSON `{ error: { code, message } }` avec le bon statut.
 - Les modules ne s'importent pas entre eux : ils communiquent par les contrats, le bus (`build.deployed`, `slop.created`, `slop.archived`) et les dépendances injectées par `app.ts` (`enrichManifest`, `stats`).
-- En attendant L1 et L3, `createEventStore` et `createCommunityRepo` renvoient les doubles en mémoire de `src/testing/fakes.ts` : le serveur tourne, rien n'est persisté.
+- `createEventStore` (L1) et `createCommunityRepo` (L3) renvoient les implémentations SQLite. Les doubles en mémoire de `src/testing/fakes.ts` restent disponibles pour les tests.
 
 ### Tests
 
@@ -117,3 +117,13 @@ Choix faits pendant L0, là où le brief laissait la porte ouverte.
 - **Identité.** L'identifiant anonyme (`anon_` + 32 caractères hexadécimaux) est rangé en `localStorage` sous `slop-cafe.player`, commun à tous les slops : c'est ce qui permet la méta-progression. Sans `localStorage`, il vit en mémoire le temps de la page. `init()` interroge `GET /api/me` (3 s au plus) : un joueur connecté envoie ses événements sous son identifiant Discord. Le joueur est appliqué à l'envoi, si bien que les événements émis avant la réponse partent sous le bon identifiant.
 - **`Slop.login()` et `Slop.flush()`.** En plus de l'API du brief : `login()` redirige vers `/auth/discord` avec `return_to` et `anon_id`, pour que L6 rattache l'historique anonyme ; `flush()` envoie la file tout de suite (utile sur un écran de fin).
 - **Erreurs des développeurs.** Un type inconnu, un payload qui n'est pas un objet ou qui dépasse 4 Ko est abandonné avec un `console.warn`. Rien ne lève jamais d'exception vers le jeu.
+
+### Hébergement et dépôt communautaire (L3)
+
+- **Déploiement.** `POST /api/slops/:slug/builds` en `multipart/form-data` (`hash`, `archive`, `commits` en fichier ou en texte, `notes`), 64 Mio au plus. L'archive est extraite dans un dossier temporaire à côté des builds du slop, le manifeste est validé, puis le dossier est renommé en `data/builds/:slug/:hash/` avant d'enregistrer le build et d'en faire le build courant. Une erreur ne laisse rien sur le disque ni en base. Les déploiements passent un par un (un seul process, un verrou en mémoire suffit).
+- **Archives refusées en bloc** (400) : un chemin absolu, un segment `..`, une barre oblique inverse, un lien (symbolique ou physique) ou un fichier spécial. Le backend écrit lui-même chaque fichier, il n'utilise pas `tar.extract()`. Limites : 10 000 entrées et 256 Mio une fois extraite (413 au-delà). L'archive peut être gzippée ou non, et `index.html` et `slop.json` doivent être à sa racine (`tar -czf build.tgz -C dist .`).
+- **Manifeste.** Validé au déploiement : `slop` égal au slug, types d'événements du tronc commun ou `x.…`, identifiants `[a-z0-9-]{1,64}` uniques, champ obligatoire sauf pour `count` (et `distinct_players` pour les objectifs), `target` positif. Les clés inconnues sont conservées.
+- **`commits.json` mal formé** : 400, avant toute écriture. Le brief interdit que les crédits fassent échouer un déploiement ; ici c'est la requête de la CI qui est fausse, et mieux vaut le dire tout de suite qu'avoir un générique vide. Absent, il vaut `[]`.
+- **Notes de build** : 1 500 caractères au plus, pour tenir dans un message Discord avec le lien.
+- **Service des fichiers.** Seuls les builds enregistrés en base sont servis. `Cache-Control: public, max-age=31536000, immutable` sur les fichiers ; `/play/:slug` répond 302 en `no-store` ; `slop.json` est servi enrichi (crédits) en `no-cache`, puisque les crédits changent après chaque déploiement. Si l'enrichisseur lève une erreur, le manifeste part avec `credits: []`. `/play/:slug/b/:hash` et les sous-dossiers sans barre finale sont redirigés (301) vers la version avec barre, sans quoi les chemins relatifs du jeu cassent.
+- **Brouillons.** Cachés de `GET /api/slops`, mais `GET /api/slops/:slug` et `/play/:slug` fonctionnent : on peut déployer et tester un slop avant de l'annoncer.
