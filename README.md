@@ -97,3 +97,11 @@ Choix faits pendant L0, là où le brief laissait la porte ouverte.
 - **Commits.** Dans `commits.json`, `co_authors` est optionnel : s'il manque, le backend lit les trailers `Co-Authored-By` du message.
 - **`GET /api/slops`** liste tous les slops sauf les brouillons (`draft`).
 - **Configuration.** En production, les secrets et toutes les variables Discord sont obligatoires. DeepSeek reste optionnel : sans clé, les crédits utilisent le titre de repli, comme le prévoit le brief.
+
+### Événements (L1)
+
+- **Rattachement des anonymes** : le premier rattachement d'un identifiant anonyme gagne. Un membre ne peut pas récupérer l'historique anonyme déjà rattaché à un autre, et seul un `anon_…` peut être rattaché à un identifiant Discord.
+- **Validation de `POST /api/events`** : tronc commun uniquement, comme le prévoit le brief. Le joueur n'est pas comparé à la session (l'anti-triche est reporté), et le slop et le build ne sont pas vérifiés en base. Un `payload` absent vaut `{}`, les clés inconnues au premier niveau de l'événement sont ignorées.
+- **Champs des leaderboards et objectifs** : une clé ou un chemin pointé (`stats.liters`) de caractères `[A-Za-z0-9_-]`. Seules les valeurs numériques JSON comptent (les chaînes et booléens sont ignorés).
+- **Objectifs mal déclarés** : un objectif invalide (champ manquant pour `sum`…) est ignoré avec un avertissement, sans masquer les autres.
+- **Leaderboards HTTP** : `limit` de 1 à 100, 10 par défaut. `GET /api/events` : `limit` de 1 à 1000, 100 par défaut.
