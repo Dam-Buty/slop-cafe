@@ -1,0 +1,288 @@
+/**
+ * Shapes of every HTTP request and response of the public API, as listed in BRIEF.md
+ * ("API et routes"). {@link ApiRoutes} is the index: one entry per route, with its owner.
+ *
+ * Conventions:
+ * - JSON bodies, `snake_case` keys.
+ * - Errors: `ApiErrorBody` (`./errors.ts`) with the matching HTTP status.
+ * - Protected routes take `Authorization: Bearer <token>` (`DEPLOY_TOKEN` or `API_READ_TOKEN`).
+ * - Game event timestamps are ms since epoch; community timestamps are ISO 8601 strings.
+ *
+ * Owned by L0, frozen after merge.
+ * @module
+ */
+
+import type { Slop } from './community.js';
+import type { CreditEntry } from './credits.js';
+import type { EventType, IncomingEvent, PlayerId, SlopEvent } from './events.js';
+import type {
+  CommunityGoalDefinition,
+  LeaderboardDefinition,
+  Manifest,
+  ServedManifest,
+} from './manifest.js';
+
+// ---------------------------------------------------------------------------
+// Health
+// ---------------------------------------------------------------------------
+
+/** `GET /health`: always 200 while the HTTP server runs, even if Discord or DeepSeek are down. */
+export interface HealthResponse {
+  status: 'ok';
+  /** Seconds since the process started. */
+  uptime_s: number;
+  /** Optional integrations and whether they are configured. */
+  integrations: {
+    discord_bot: boolean;
+    discord_oauth: boolean;
+    deepseek: boolean;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Slops and builds
+// ---------------------------------------------------------------------------
+
+/** A slop as exposed publicly (no internal id, no Discord ids). */
+export interface PublicSlop
+  extends Pick<
+    Slop,
+    | 'slug'
+    | 'title'
+    | 'premise'
+    | 'week'
+    | 'status'
+    | 'repo_url'
+    | 'current_build_hash'
+    | 'created_at'
+  > {
+  /** Path of the playable current build (`/play/:slug`), or null before the first deploy. */
+  play_url: string | null;
+}
+
+/** A build as exposed publicly. */
+export interface PublicBuild {
+  hash: string;
+  deployed_at: string;
+  notes: string | null;
+  /** Immutable path of this build: `/play/:slug/b/:hash/`. */
+  url: string;
+}
+
+/** `GET /api/slops`: every slop, newest first, all statuses except `draft`. */
+export interface SlopListResponse {
+  slops: PublicSlop[];
+}
+
+/** `GET /api/slops/:slug`: one slop, its builds (newest first) and its current manifest. */
+export interface SlopDetailResponse {
+  slop: PublicSlop;
+  builds: PublicBuild[];
+  /** Manifest of the current build as shipped (not enriched), or null before the first deploy. */
+  manifest: Manifest | null;
+}
+
+/**
+ * `POST /api/slops/:slug/builds` (`Authorization: Bearer <DEPLOY_TOKEN>`), sent by the game's CI as
+ * `multipart/form-data` with these fields. Responds 201 with {@link DeployBuildResponse}, 404 if the
+ * slop does not exist, 409 if the hash was already deployed (build URLs are immutable).
+ */
+export interface DeployBuildForm {
+  /** Build identifier, usually the game repo's commit SHA (see `BUILD_HASH_PATTERN`). */
+  hash: string;
+  /** `.tar.gz` of the build folder: `index.html` and `slop.json` at its root. */
+  archive: File;
+  /** Optional `commits.json` (a `CommitsFile`), as a file or a JSON string. */
+  commits?: File | string;
+  /** Optional release notes, shown in the Discord announcement. */
+  notes?: string;
+}
+
+/** Response of a successful deploy. Credits are computed afterwards, in the background. */
+export interface DeployBuildResponse {
+  slop: PublicSlop;
+  build: PublicBuild;
+}
+
+// ---------------------------------------------------------------------------
+// Game events
+// ---------------------------------------------------------------------------
+
+/**
+ * `POST /api/events`: a batch of events from a game (no auth). The body is JSON even when sent with
+ * `navigator.sendBeacon` (which may use `Content-Type: text/plain`): the server must not rely on the
+ * content type. Limits: `MAX_EVENTS_PER_BATCH`, `MAX_PAYLOAD_BYTES`, `MAX_BATCH_BYTES`.
+ */
+export interface EventBatchRequest {
+  events: IncomingEvent[];
+}
+
+/**
+ * Response of `POST /api/events`: 200 with the valid events stored, invalid ones listed in
+ * `rejected` (one bad event never drops the batch). 400 only if the body itself is malformed,
+ * 413 if it exceeds the batch limits.
+ */
+export interface EventBatchResponse {
+  accepted: number;
+  rejected: { index: number; error: string }[];
+}
+
+/**
+ * Query string of `GET /api/events` (`Authorization: Bearer <API_READ_TOKEN>`), for analysis agents.
+ * Numbers are passed as decimal strings. Paginate by passing `next_cursor` as `after`.
+ */
+export interface EventListQuery {
+  slop?: string;
+  type?: EventType;
+  build?: string;
+  player?: PlayerId;
+  /** Received at or after (ms since epoch). */
+  since?: string;
+  /** Received strictly before (ms since epoch). */
+  until?: string;
+  /** Cursor: an event id, exclusive. */
+  after?: string;
+  /** 1-1000, default 100. */
+  limit?: string;
+}
+
+/** Response of `GET /api/events`. */
+export interface EventListResponse {
+  events: SlopEvent[];
+  /** Id of the last event if the page is full (pass it as `after`), otherwise null. */
+  next_cursor: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Leaderboards and community goals
+// ---------------------------------------------------------------------------
+
+/** One line of a leaderboard, with display data. */
+export interface LeaderboardEntry {
+  rank: number;
+  /** Discord user id (anonymous players are excluded from leaderboards). */
+  player: PlayerId;
+  /** Member username, or the raw id if the member is unknown. */
+  name: string;
+  avatar_url: string | null;
+  value: number;
+}
+
+/**
+ * `GET /api/slops/:slug/leaderboards/:id?build=&limit=`. The definition is read from the manifest of
+ * `build` if given, otherwise of the current build. Without `build`, all builds are ranked together.
+ * 404 if the slop, the build or the leaderboard id is unknown.
+ */
+export interface LeaderboardResponse {
+  slop: string;
+  leaderboard: LeaderboardDefinition;
+  /** The build the ranking is restricted to, or null for all builds. */
+  build: string | null;
+  entries: LeaderboardEntry[];
+}
+
+/** Progress of one community goal. */
+export interface GoalProgress extends CommunityGoalDefinition {
+  /** Current aggregated value, over all builds and all players (anonymous included). */
+  value: number;
+  /** `value / target`, clamped to [0, 1]. */
+  progress: number;
+  reached: boolean;
+}
+
+/** `GET /api/slops/:slug/goals`: goals declared by the current build's manifest. 404 if the slop is unknown. */
+export interface GoalsResponse {
+  slop: string;
+  /** Build whose manifest declared the goals, or null before the first deploy (then `goals` is empty). */
+  build: string | null;
+  goals: GoalProgress[];
+}
+
+// ---------------------------------------------------------------------------
+// Credits and served manifest
+// ---------------------------------------------------------------------------
+
+/** `GET /api/slops/:slug/credits`. 404 if the slop is unknown; empty list while not computed yet. */
+export interface CreditsResponse {
+  slop: string;
+  credits: CreditEntry[];
+}
+
+/** `GET /play/:slug/b/:hash/slop.json`: the build's manifest enriched with credits. */
+export type ServedManifestResponse = ServedManifest;
+
+// ---------------------------------------------------------------------------
+// Identity
+// ---------------------------------------------------------------------------
+
+/**
+ * Query string of `GET /auth/discord`, which redirects to Discord's OAuth consent screen.
+ * After the callback, the browser is redirected to `return_to`.
+ */
+export interface AuthStartQuery {
+  /** Path to come back to after login (e.g. `/play/put-out-the-sun/b/abc1234/`). Must be a local path starting with `/`; anything else falls back to `/`. */
+  return_to?: string;
+  /** The SDK's anonymous player id, to link to the account once logged in. */
+  anon_id?: PlayerId;
+}
+
+/** `GET /api/me`: the current visitor, used by the SDK and the landing page. */
+export type MeResponse =
+  | {
+      connected: true;
+      player: { id: PlayerId; name: string; avatar_url: string | null };
+    }
+  | {
+      connected: false;
+      player: null;
+    };
+
+// ---------------------------------------------------------------------------
+// Route index
+// ---------------------------------------------------------------------------
+
+/**
+ * Index of every route: request and response shapes, and the lot that implements it.
+ * Documentation only; `query` and `body` are what the handler must accept.
+ */
+export interface ApiRoutes {
+  /** L0. */
+  'GET /health': { response: HealthResponse };
+  /** L7. HTML landing page. */
+  'GET /': { response: string };
+  /** L3. 302 to `/play/:slug/b/:hash/` (current build), 404 if none. */
+  'GET /play/:slug': { response: never };
+  /** L3. Static build files, immutable (long cache headers). */
+  'GET /play/:slug/b/:hash/*': { response: Blob };
+  /** L3 serves, L4 enriches. */
+  'GET /play/:slug/b/:hash/slop.json': { response: ServedManifestResponse };
+  /** L2. The client SDK, minified JavaScript. */
+  'GET /sdk.js': { response: string };
+  /** L1. */
+  'POST /api/events': { body: EventBatchRequest; response: EventBatchResponse };
+  /** L1. Bearer `API_READ_TOKEN`. */
+  'GET /api/events': { query: EventListQuery; response: EventListResponse };
+  /** L3. */
+  'GET /api/slops': { response: SlopListResponse };
+  /** L3. */
+  'GET /api/slops/:slug': { response: SlopDetailResponse };
+  /** L3. Bearer `DEPLOY_TOKEN`. */
+  'POST /api/slops/:slug/builds': { body: DeployBuildForm; response: DeployBuildResponse };
+  /** L1. */
+  'GET /api/slops/:slug/leaderboards/:id': {
+    query: { build?: string; limit?: string };
+    response: LeaderboardResponse;
+  };
+  /** L1. */
+  'GET /api/slops/:slug/goals': { response: GoalsResponse };
+  /** L4. */
+  'GET /api/slops/:slug/credits': { response: CreditsResponse };
+  /** L6. 302 to Discord. */
+  'GET /auth/discord': { query: AuthStartQuery; response: never };
+  /** L6. 302 to `return_to`, sets the session cookie. */
+  'GET /auth/discord/callback': { query: { code?: string; state?: string }; response: never };
+  /** L6. Clears the session cookie, 204. */
+  'POST /auth/logout': { response: null };
+  /** L6. */
+  'GET /api/me': { response: MeResponse };
+}

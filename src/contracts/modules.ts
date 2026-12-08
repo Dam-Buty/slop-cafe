@@ -1,0 +1,139 @@
+/**
+ * How modules are wired together. `src/app.ts` builds the {@link Services}, calls each module's
+ * factory with the signature below, and mounts the returned routers. Each lot implements its factory
+ * inside its own folder and never needs to touch `app.ts`.
+ *
+ * | Folder           | Factory (exported from `index.ts`)                     | Lot |
+ * |------------------|--------------------------------------------------------|-----|
+ * | `src/community/` | `createCommunityRepo(db): CommunityRepo`               | L3  |
+ * | `src/events/`    | `createEventStore(db): EventStore`                     | L1  |
+ * | `src/events/`    | `createEventsModule(services): EventsModule`           | L1  |
+ * | `src/credits/`   | `createCreditsModule(services): CreditsModule`         | L4  |
+ * | `src/hosting/`   | `createHostingModule(services, deps): HostingModule`   | L3  |
+ * | `src/auth/`      | `createAuthModule(services): AuthModule`               | L6  |
+ * | `src/landing/`   | `createLandingModule(services, deps): LandingModule`   | L7  |
+ * | `src/sdk/`       | `createSdkModule(services): SdkModule`                 | L2  |
+ * | `src/discord/`   | `startDiscord(services, deps): Promise<DiscordModule>` | L5  |
+ *
+ * Every router is mounted at `/` and declares its full paths (e.g. `/api/events`).
+ *
+ * Owned by L0, frozen after merge.
+ * @module
+ */
+
+import type Database from 'better-sqlite3';
+import type { Hono, MiddlewareHandler } from 'hono';
+import type { Config } from '../config.js';
+import type { GoalsResponse, LeaderboardResponse } from './api.js';
+import type { Bus } from './bus.js';
+import type { CommunityRepo } from './community.js';
+import type { ManifestEnricher } from './credits.js';
+import type { EventStore } from './events.js';
+import type { AppEnv } from './identity.js';
+import type { Logger } from './logger.js';
+
+/** The two SQLite databases, opened in WAL mode with migrations applied. */
+export interface Databases {
+  /** `data/community.db`: slops, channels, builds, members, plus tables owned by other modules (credits cache, auth links…). */
+  community: Database.Database;
+  /** `data/events.db`: the game event journal. Only the `EventStore` implementation may query it. */
+  events: Database.Database;
+}
+
+/** Shared services, built once at startup and passed to every module factory. */
+export interface Services {
+  config: Config;
+  logger: Logger;
+  bus: Bus;
+  /**
+   * Raw database handles, for modules that own extra tables through their own migrations
+   * (e.g. `src/credits/migrations/001_cache.community.sql`). Never query another module's tables:
+   * go through {@link CommunityRepo} / {@link EventStore}.
+   */
+  db: Databases;
+  community: CommunityRepo;
+  events: EventStore;
+}
+
+/** A Hono router typed with the shared {@link AppEnv}. */
+export type AppRouter = Hono<AppEnv>;
+
+/**
+ * Leaderboards and community goals computed from the manifests, for in-process consumers
+ * (Discord bot, landing page). Provided by the events module (L1), which also serves them over HTTP.
+ */
+export interface StatsService {
+  /**
+   * Same result as `GET /api/slops/:slug/leaderboards/:id`. Null if the slop, the build or the
+   * leaderboard is unknown.
+   */
+  leaderboard(
+    slug: string,
+    leaderboardId: string,
+    options?: { build?: string; limit?: number },
+  ): Promise<LeaderboardResponse | null>;
+  /** Same result as `GET /api/slops/:slug/goals`. Null if the slop is unknown. */
+  goals(slug: string): Promise<GoalsResponse | null>;
+}
+
+/** L1: `POST/GET /api/events`, leaderboards and goals routes. */
+export interface EventsModule {
+  router: AppRouter;
+  stats: StatsService;
+}
+
+/** L4: `GET /api/slops/:slug/credits`; subscribes to `build.deployed`. */
+export interface CreditsModule {
+  router: AppRouter;
+  /** Plugged into the hosting module to serve `slop.json` with credits. */
+  enrichManifest: ManifestEnricher;
+}
+
+/** Dependencies of the hosting module provided by other modules. */
+export interface HostingDeps {
+  enrichManifest: ManifestEnricher;
+}
+
+/** L3: `/play/*`, `GET /api/slops`, `GET /api/slops/:slug`, `POST /api/slops/:slug/builds`. */
+export interface HostingModule {
+  router: AppRouter;
+}
+
+/** L6: `/auth/*`, `GET /api/me`. */
+export interface AuthModule {
+  router: AppRouter;
+  /**
+   * Installed by `app.ts` on every route before any router: sets `c.var.viewer` from the session
+   * cookie. Must never reject a request (an invalid session just means an anonymous viewer).
+   */
+  identify: MiddlewareHandler<AppEnv>;
+}
+
+/** Dependencies of the landing page provided by other modules. */
+export interface LandingDeps {
+  stats: StatsService;
+}
+
+/** L7: `GET /`. */
+export interface LandingModule {
+  router: AppRouter;
+}
+
+/** L2: `GET /sdk.js`. */
+export interface SdkModule {
+  router: AppRouter;
+}
+
+/** Dependencies of the Discord bot provided by other modules. */
+export interface DiscordDeps {
+  stats: StatsService;
+}
+
+/**
+ * L5: the Discord bot, started by `src/index.ts` after the HTTP server. `startDiscord` must resolve
+ * even if Discord is not configured or unreachable (the bot is then disabled, with a warning).
+ */
+export interface DiscordModule {
+  /** Disconnects the bot and clears timers. */
+  stop(): Promise<void>;
+}
