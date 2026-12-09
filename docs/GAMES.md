@@ -35,10 +35,10 @@ C'est tout. Quelques détails :
 1. Créer `Slop-Cafe/<slug>` depuis `Slop-Cafe/slop-template` (**Use this template** > **Create a new repository**), en **public**, avec le slug pour nom.
 2. Remplacer `<slug>` par le slug dans `public/slop.json` (champ `slop`). Sinon `scripts/deploy.sh` refuse l'envoi : le slug du manifeste doit être le nom du repo.
 3. Sur Discord, avec le rôle admin : `/slop new slug:<slug> title:… premise:…`. Le bot crée la catégorie et ses salons (`game-design`, `last-build`, `votes`…), et épingle la prémisse dans `game-design`. L'option `repo` est facultative : sans elle, c'est `https://github.com/Slop-Cafe/<slug>` qui est enregistré.
-4. Pousser sur `main` : le workflow déploie le build, et le bot l'annonce dans `last-build`. Le jeu est jouable à `https://slop-cafe.lazone.at/play/<slug>`.
+4. Lancer le workflow **Déploiement** (**Actions** > **Déploiement** > **Run workflow**, admin du repo) : il déploie le build de `main`, et le bot l'annonce dans `last-build`. Le jeu est jouable à `https://slop-cafe.lazone.at/play/<slug>`.
 5. Lancer l'agent de spec, comme ci-dessus.
 
-L'ordre compte : le backend refuse (404) le déploiement d'un slop qu'il ne connaît pas encore, donc `/slop new` avant le premier push sur `main` qui doit déployer. (Avec le jeton, l'ordre est garanti : le repo n'est créé qu'après l'enregistrement du slop.)
+L'ordre compte : le backend refuse (404) le déploiement d'un slop qu'il ne connaît pas encore, donc `/slop new` avant le premier déploiement. (Avec le jeton, l'ordre est garanti : le repo n'est créé qu'après l'enregistrement du slop.)
 
 ## Conventions d'un build
 
@@ -195,7 +195,7 @@ Tant que rien n'est calculé, le générique est `[]` : prévoyez un message d'a
 
 ## Le déploiement
 
-À chaque push sur `main`, le workflow du modèle construit le jeu et l'envoie au backend.
+Le workflow du modèle construit le jeu et l'envoie au backend. Il ne part pas tout seul : on le lance à la main, et pour l'instant seul un admin du repo le peut (sa première étape vérifie le rôle de la personne qui l'a lancé et arrête les autres).
 
 ### L'endpoint
 
@@ -227,11 +227,12 @@ Les anciens builds restent jouables à leur URL (`/play/<slug>/b/<hash>/`), ce q
 name: Déploiement
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
-# One deploy at a time, in push order.
+permissions:
+  contents: read
+
+# One deploy at a time, in the order they were started.
 concurrency:
   group: deploy
   cancel-in-progress: false
@@ -240,6 +241,18 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      # Admins only, for now: workflow_dispatch alone lets anyone with write access run it.
+      - name: Réservé aux admins
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$ACTOR/permission" --jq .permission)
+          if [ "$permission" != admin ]; then
+            echo "::error::Déploiement réservé aux admins du repo ($ACTOR : $permission)."
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
         with:
           # Full history: commits.json feeds the end credits.
