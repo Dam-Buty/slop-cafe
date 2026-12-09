@@ -17,6 +17,8 @@ Les migrations SQL sont appliquées automatiquement au démarrage du conteneur.
 
 ## Découverte Traefik : à vérifier avant le premier déploiement
 
+> **Vérifié le 2026-12-09 : variante A.** Sur `poweredge` (NixOS), Traefik 3.6 n'est pas un conteneur mais un service systemd de l'hôte (`traefik.service`, config dans `/run/traefik/config.toml`). Il lit les labels par le socket Docker et joint chaque conteneur sur son réseau par défaut (`ayoka_default` pour ayoka), sans réseau partagé. Les commandes ci-dessous qui cherchent un conteneur Traefik ne renvoient donc rien. La configuration livrée convient telle quelle. L'instance vit dans `~/services/experiments/slop-cafe`, à côté d'ayoka.
+
 Les services de lazone ne font pas tous pareil : le compose d'ayoka ne déclare aucun réseau, celui de videoclub rejoint un réseau externe `traefik`. Selon la configuration de Traefik, un conteneur qui n'est pas sur le bon réseau est bien vu (les labels sont lus via le socket Docker) mais injoignable : Traefik répond alors **504 Gateway Timeout** ou **502 Bad Gateway**.
 
 Le `docker-compose.yml` livré suit le brief et ayoka : **pas de réseau déclaré** (variante A). La variante B est prête, en commentaire.
