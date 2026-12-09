@@ -79,21 +79,18 @@ async function userMessages(slug = SLUG): Promise<DiscussionMessage[]> {
 }
 
 describe('slop channels', () => {
-  it('creates the six channels of #27, premise pinned in gameplay', async () => {
+  it('creates the three channels of #30, premise pinned in game-design', async () => {
     expect((await services.community.listChannels(SLUG)).map((c) => c.kind)).toEqual([
-      'gameplay',
-      'lore',
-      'progression',
+      'game-design',
       'last-build',
-      'feedback',
       'votes',
     ]);
-    expect(CHANNEL_KINDS).toHaveLength(6);
-    const [premise] = discord.messagesIn(await channelId('gameplay'));
+    expect(CHANNEL_KINDS).toHaveLength(3);
+    const [premise] = discord.messagesIn(await channelId('game-design'));
     expect(premise?.pinned).toBe(true);
     // The bot's own premise is part of the discussion too.
     expect((await messages())[0]).toMatchObject({
-      channel: 'gameplay',
+      channel: 'game-design',
       author: { bot: true },
       content: expect.stringContaining('petite cuillère'),
     });
@@ -102,23 +99,23 @@ describe('slop channels', () => {
 
 describe('ingestion', () => {
   it('stores messages with author, reply, attachments, and follows threads', async () => {
-    const gameplay = await channelId('gameplay');
+    const gameDesign = await channelId('game-design');
     const first = await discord.post(
-      gameplay,
+      gameDesign,
       ALICE,
       'Et si la cuillère pouvait être améliorée ?',
       {
         attachments: ['https://cdn.discordapp.com/a.png'],
       },
     );
-    await discord.post(gameplay, BOB, 'Cuillère en titane, palier 3.', { replyTo: first.id });
-    const thread = discord.createThread(await channelId('lore'));
+    await discord.post(gameDesign, BOB, 'Cuillère en titane, palier 3.', { replyTo: first.id });
+    const thread = discord.createThread(await channelId('last-build'));
     await discord.post(thread, CAROL, 'Le trou noir a un prénom : Gérard.');
 
     expect(await userMessages()).toEqual([
       expect.objectContaining({
         id: first.id,
-        channel: 'gameplay',
+        channel: 'game-design',
         thread_id: null,
         author: { id: ALICE.id, name: 'Alice', bot: false },
         content: 'Et si la cuillère pouvait être améliorée ?',
@@ -133,7 +130,7 @@ describe('ingestion', () => {
         reply_to: first.id,
       }),
       expect.objectContaining({
-        channel: 'lore',
+        channel: 'last-build',
         thread_id: thread,
         content: expect.stringContaining('Gérard'),
       }),
@@ -141,8 +138,8 @@ describe('ingestion', () => {
   });
 
   it('records edits, and keeps a trace of deleted messages without their content', async () => {
-    const gameplay = await channelId('gameplay');
-    const message = await discord.post(gameplay, ALICE, 'Une cuillère');
+    const gameDesign = await channelId('game-design');
+    const message = await discord.post(gameDesign, ALICE, 'Une cuillère');
     await discord.edit(message.id, 'Une cuillère à soupe');
     let [stored] = await userMessages();
     expect(stored).toMatchObject({
@@ -158,7 +155,7 @@ describe('ingestion', () => {
 
   it('records reactions added and removed, per member', async () => {
     const message = await discord.post(
-      await channelId('feedback'),
+      await channelId('last-build'),
       ALICE,
       'Le palier 4 est trop long',
     );
@@ -184,24 +181,24 @@ describe('ingestion', () => {
   });
 
   it('stops following archived slops, whose history stays readable', async () => {
-    const gameplay = await channelId('gameplay');
-    await discord.post(gameplay, ALICE, 'Avant');
+    const gameDesign = await channelId('game-design');
+    await discord.post(gameDesign, ALICE, 'Avant');
     await bot.handle({ name: 'slop archive', slug: SLUG }, { userId: '1', roleIds: [ADMIN_ROLE] });
-    await discord.post(gameplay, ALICE, 'Après');
+    await discord.post(gameDesign, ALICE, 'Après');
     expect((await userMessages()).map((m) => m.content)).toEqual(['Avant']);
   });
 });
 
 describe('catch-up at startup', () => {
   it('reads what was posted while the backend was down, after the last known message', async () => {
-    const gameplay = await channelId('gameplay');
-    await discord.post(gameplay, ALICE, 'En ligne');
+    const gameDesign = await channelId('game-design');
+    await discord.post(gameDesign, ALICE, 'En ligne');
     discord.online = false;
-    const offline = await discord.post(gameplay, BOB, 'Hors ligne 1');
+    const offline = await discord.post(gameDesign, BOB, 'Hors ligne 1');
     await discord.react(offline.id, '🥄', CAROL.id);
-    const thread = discord.createThread(await channelId('progression'));
+    const thread = discord.createThread(await channelId('last-build'));
     await discord.post(thread, CAROL, 'Hors ligne, dans un fil');
-    for (let i = 0; i < 120; i++) await discord.post(await channelId('lore'), ALICE, `lore ${i}`);
+    for (let i = 0; i < 120; i++) await discord.post(await channelId('votes'), ALICE, `vote ${i}`);
     discord.online = true;
 
     await tracker.catchUp();
@@ -210,7 +207,7 @@ describe('catch-up at startup', () => {
     expect(stored.find((m) => m.id === offline.id)?.reactions).toEqual([
       { emoji: '🥄', count: 1, users: [CAROL.id] },
     ]);
-    expect(stored.find((m) => m.thread_id === thread)?.channel).toBe('progression');
+    expect(stored.find((m) => m.thread_id === thread)?.channel).toBe('last-build');
 
     // Running it again reads nothing new and duplicates nothing.
     await tracker.catchUp();
@@ -219,7 +216,7 @@ describe('catch-up at startup', () => {
 
   it('skips archived slops', async () => {
     discord.online = false;
-    await discord.post(await channelId('gameplay'), ALICE, 'Pendant la panne');
+    await discord.post(await channelId('game-design'), ALICE, 'Pendant la panne');
     discord.online = true;
     await bot.handle({ name: 'slop archive', slug: SLUG }, { userId: '1', roleIds: [ADMIN_ROLE] });
     await tracker.catchUp();

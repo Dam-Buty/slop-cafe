@@ -40,7 +40,13 @@ import {
   type PollState,
 } from './adapter.js';
 import type { CommandReply, Invoker, SlashCommand, SlopBot } from './bot.js';
-import { ARCHIVE_DENIED, BOT_INTENTS } from './commands.js';
+import {
+  ARCHIVE_DENIED,
+  BOT_CHANNEL_ACCESS,
+  BOT_INTENTS,
+  type RawOverwrite,
+  withBotAccess,
+} from './commands.js';
 
 /** Never ping anyone, whatever a title, a player name or build notes contain. */
 const NO_MENTIONS = { parse: [] };
@@ -78,6 +84,17 @@ function isGone(error: unknown): boolean {
   return error instanceof DiscordAPIError && GONE_CODES.has(error.code);
 }
 
+/** The permission overwrites of a channel, as raw data (none for a channel without any). */
+function overwritesOf(channel: GuildBasedChannel): RawOverwrite[] {
+  if (!('permissionOverwrites' in channel)) return [];
+  return [...channel.permissionOverwrites.cache.values()].map((o) => ({
+    id: o.id,
+    type: o.type,
+    allow: o.allow.bitfield,
+    deny: o.deny.bitfield,
+  }));
+}
+
 /** {@link DiscordAdapter} over discord.js, scoped to one guild. */
 export class DiscordJsAdapter implements DiscordAdapter {
   constructor(
@@ -85,9 +102,23 @@ export class DiscordJsAdapter implements DiscordAdapter {
     private readonly guildId: string,
   ) {}
 
-  async createCategory(name: string): Promise<string> {
+  async createCategory(name: string, options: { templateId?: string } = {}): Promise<string> {
     const guild = await this.guild();
-    const category = await guild.channels.create({ name, type: ChannelType.GuildCategory });
+    let permissionOverwrites: RawOverwrite[] | undefined;
+    if (options.templateId) {
+      const template = await this.guildChannel(options.templateId);
+      if (template.type !== ChannelType.GuildCategory) {
+        throw new MissingChannelError(options.templateId);
+      }
+      const botId = this.client.user?.id;
+      const copied = overwritesOf(template);
+      permissionOverwrites = botId ? withBotAccess(copied, botId) : copied;
+    }
+    const category = await guild.channels.create({
+      name,
+      type: ChannelType.GuildCategory,
+      permissionOverwrites,
+    });
     return category.id;
   }
 
@@ -97,11 +128,15 @@ export class DiscordJsAdapter implements DiscordAdapter {
     topic?: string;
   }): Promise<string> {
     const guild = await this.guild();
+    // The API does not document what a channel created under a parent without overwrites gets, so
+    // the parent's are passed explicitly: identical overwrites are what makes a channel "synced".
+    const parent = await this.guildChannel(input.parentId);
     const channel = await guild.channels.create({
       name: input.name,
       type: ChannelType.GuildText,
       parent: input.parentId,
       topic: input.topic,
+      permissionOverwrites: overwritesOf(parent),
     });
     return channel.id;
   }
@@ -145,9 +180,16 @@ export class DiscordJsAdapter implements DiscordAdapter {
     for (const channel of [category, ...children]) {
       if (!('permissionOverwrites' in channel)) continue;
       await channel.permissionOverwrites.edit(guild.roles.everyone, ARCHIVE_DENIED);
-      if (botId) {
-        await channel.permissionOverwrites.edit(botId, { ViewChannel: true, SendMessages: true });
+      // Roles and members allowed to post by their own overwrite (e.g. copied from the template)
+      // would keep posting despite the `@everyone` denial: they are denied as well. The type is
+      // passed because members are not cached (no GuildMembers intent).
+      for (const overwrite of [...channel.permissionOverwrites.cache.values()]) {
+        if (overwrite.id === botId || overwrite.id === guild.roles.everyone.id) continue;
+        await channel.permissionOverwrites.edit(overwrite.id, ARCHIVE_DENIED, {
+          type: overwrite.type,
+        });
       }
+      if (botId) await channel.permissionOverwrites.edit(botId, BOT_CHANNEL_ACCESS);
     }
   }
 

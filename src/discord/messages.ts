@@ -39,14 +39,10 @@ export function categoryName(week: string, title: string): string {
 
 /** Topic of each channel created for a slop. */
 export const CHANNEL_TOPICS: Record<ChannelKind, string> = {
-  gameplay:
-    'Ce qu’on fait dans le jeu, clic après clic : ce qu’on achète, ce qui grossit, ce qui déborde. La prémisse est épinglée ici.',
-  lore: 'Le monde, l’histoire, les personnages et les textes du jeu. Les théories farfelues sont les bienvenues.',
-  progression:
-    'Paliers, rythme, équilibrage : combien de temps pour passer de la petite cuillère à la pelleteuse.',
+  'game-design':
+    'Toute la discussion du jeu : mécaniques, lore, progression, et les idées de trois heures du matin qui finissent en mécanique centrale. La prémisse est épinglée ici.',
   'last-build':
-    'Le dernier build jouable, annoncé à chaque déploiement, et les objectifs de la communauté.',
-  feedback: 'Vos retours de partie : bugs, longueurs, moments de grâce inattendus.',
+    'Le dernier build jouable, annoncé à chaque déploiement, et les objectifs de la communauté. Et vos retours de partie : bugs, records, longueurs, moments de grâce inattendus. C’est ici qu’on les poste.',
   votes: 'Les sondages qui décident de la suite. Ce qui sort d’ici atterrit dans les specs.',
 };
 
@@ -55,7 +51,7 @@ export function defaultRepoUrl(slug: string): string {
   return `https://github.com/Slop-Cafe/${slug}`;
 }
 
-/** The premise, posted and pinned in `gameplay` when a slop is created. */
+/** The premise, posted and pinned in `game-design` when a slop is created. */
 export function premiseMessage(slop: Slop, playUrl: string): OutgoingMessage {
   const lines = [
     `# ${slop.title}`,

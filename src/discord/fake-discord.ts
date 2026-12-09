@@ -15,6 +15,7 @@ import {
   type OutgoingPoll,
   type PollState,
 } from './adapter.js';
+import { type RawOverwrite, withBotAccess } from './commands.js';
 
 export interface FakeChannel {
   id: string;
@@ -22,6 +23,8 @@ export interface FakeChannel {
   type: 'category' | 'text' | 'thread';
   parentId: string | null;
   topic: string | null;
+  /** Permission overwrites, as Discord stores them. */
+  overwrites: RawOverwrite[];
   locked: boolean;
 }
 
@@ -51,7 +54,9 @@ export interface FakeAuthor {
   bot?: boolean;
 }
 
-const BOT_AUTHOR = { id: '999', name: 'slop-cafe', bot: true };
+/** The bot's user id in the fake guild. */
+export const FAKE_BOT_ID = '999';
+const BOT_AUTHOR = { id: FAKE_BOT_ID, name: 'slop-cafe', bot: true };
 /** Every message is one second after the previous one, from this date. */
 const EPOCH = Date.UTC(2026, 11, 9, 12, 0, 0);
 
@@ -83,6 +88,11 @@ export class FakeDiscord implements DiscordAdapter {
     this.failures.set(operation, { after, error });
   }
 
+  /** An admin creates a category by hand (e.g. the template category), with its overwrites. */
+  addCategory(name: string, overwrites: RawOverwrite[] = []): string {
+    return this.add({ name, type: 'category', parentId: null, topic: null, overwrites });
+  }
+
   /** Simulates a channel deleted by hand in Discord. */
   deleteByHand(channelId: string): void {
     this.channels.delete(channelId);
@@ -99,7 +109,7 @@ export class FakeDiscord implements DiscordAdapter {
 
   /** A member opens a thread under a text channel. */
   createThread(parentId: string, name = 'fil'): string {
-    return this.add({ name, type: 'thread', parentId, topic: null });
+    return this.add({ name, type: 'thread', parentId, topic: null, overwrites: [] });
   }
 
   /** A member posts a message (in a text channel or a thread). */
@@ -226,9 +236,15 @@ export class FakeDiscord implements DiscordAdapter {
   // DiscordAdapter
   // -------------------------------------------------------------------------
 
-  async createCategory(name: string): Promise<string> {
+  async createCategory(name: string, options: { templateId?: string } = {}): Promise<string> {
     this.maybeFail('createCategory');
-    return this.add({ name, type: 'category', parentId: null, topic: null });
+    let overwrites: RawOverwrite[] = [];
+    if (options.templateId) {
+      const template = this.channels.get(options.templateId);
+      if (template?.type !== 'category') throw new MissingChannelError(options.templateId);
+      overwrites = withBotAccess(template.overwrites, FAKE_BOT_ID);
+    }
+    return this.add({ name, type: 'category', parentId: null, topic: null, overwrites });
   }
 
   async createTextChannel(input: {
@@ -237,11 +253,14 @@ export class FakeDiscord implements DiscordAdapter {
     topic?: string;
   }): Promise<string> {
     this.maybeFail('createTextChannel');
+    // Lenient on the parent, so tests can make channels outside any slop category.
+    const parent = this.channels.get(input.parentId);
     return this.add({
       name: input.name,
       type: 'text',
       parentId: input.parentId,
       topic: input.topic ?? null,
+      overwrites: (parent?.overwrites ?? []).map((o) => ({ ...o })),
     });
   }
 

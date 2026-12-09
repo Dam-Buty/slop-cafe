@@ -30,17 +30,11 @@ export function isoWeek(date: Date = new Date()): string {
 export type SlopStatus = 'draft' | 'active' | 'archived';
 
 /**
- * The Discord channels created for each slop, in display order (#27). The premise is pinned in
- * `gameplay`, builds and goals are announced in `last-build`, and every poll goes to `votes`.
+ * The Discord channels created for each slop, in display order (#30). The whole discussion of the
+ * game happens in `game-design`, where the premise is pinned; builds and goals are announced in
+ * `last-build`, where players also give their feedback; every poll goes to `votes`.
  */
-export const CHANNEL_KINDS = [
-  'gameplay',
-  'lore',
-  'progression',
-  'last-build',
-  'feedback',
-  'votes',
-] as const;
+export const CHANNEL_KINDS = ['game-design', 'last-build', 'votes'] as const;
 
 /** One of the {@link CHANNEL_KINDS}. */
 export type ChannelKind = (typeof CHANNEL_KINDS)[number];

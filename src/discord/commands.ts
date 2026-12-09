@@ -7,6 +7,7 @@
 import {
   GatewayIntentBits,
   InteractionContextType,
+  OverwriteType,
   PermissionFlagsBits,
   PermissionsBitField,
   SlashCommandBuilder,
@@ -64,12 +65,12 @@ export const BOT_PERMISSION_REASONS = [
   [
     PermissionFlagsBits.ManageChannels,
     'Manage Channels',
-    'créer la catégorie et les six salons d’un slop (et les supprimer si la création échoue à mi-chemin)',
+    'créer la catégorie et les trois salons d’un slop (et les supprimer si la création échoue à mi-chemin)',
   ],
   [
     PermissionFlagsBits.ManageRoles,
     'Manage Roles',
-    'modifier les permissions de la catégorie pour l’archiver en lecture seule (« Manage Permissions » au niveau d’un salon)',
+    'recopier les permissions de la catégorie modèle et passer la catégorie en lecture seule à l’archivage (« Manage Permissions » au niveau d’un salon)',
   ],
   [
     PermissionFlagsBits.SendMessages,
@@ -77,7 +78,7 @@ export const BOT_PERMISSION_REASONS = [
     'prémisse, annonces de builds et d’objectifs, résultats des sondages',
   ],
   [PermissionFlagsBits.EmbedLinks, 'Embed Links', 'leaderboards, builds et objectifs en embeds'],
-  [PermissionFlagsBits.PinMessages, 'Pin Messages', 'épingler la prémisse dans `gameplay`'],
+  [PermissionFlagsBits.PinMessages, 'Pin Messages', 'épingler la prémisse dans `game-design`'],
   [
     PermissionFlagsBits.SendPolls,
     'Send Polls',
@@ -105,13 +106,59 @@ export const BOT_PERMISSIONS: bigint = PermissionsBitField.resolve(
   BOT_PERMISSION_REASONS.map(([flag]) => flag),
 );
 
-/** What `@everyone` loses on an archived slop's category and channels. */
+/**
+ * What `@everyone`, and every role or member with an overwrite (the template category's), loses on an
+ * archived slop's category and channels.
+ */
 export const ARCHIVE_DENIED = {
   SendMessages: false,
   SendMessagesInThreads: false,
   CreatePublicThreads: false,
   CreatePrivateThreads: false,
 } as const;
+
+/**
+ * What the bot keeps on a slop's category and channels, as a member overwrite laid over the
+ * template category's (which may deny `@everyone` everything) and over the archive lock. Only
+ * permissions of {@link BOT_PERMISSIONS}: Discord refuses an overwrite granting more than the bot has.
+ */
+export const BOT_CHANNEL_ACCESS = {
+  ViewChannel: true,
+  SendMessages: true,
+  ReadMessageHistory: true,
+  EmbedLinks: true,
+  PinMessages: true,
+  SendPolls: true,
+} as const;
+
+/** A permission overwrite in Discord's raw shape, bitfields as bigints. */
+export interface RawOverwrite {
+  /** Role or member id (the `@everyone` role id is the guild id). */
+  id: string;
+  type: OverwriteType;
+  allow: bigint;
+  deny: bigint;
+}
+
+/**
+ * `overwrites` with {@link BOT_CHANNEL_ACCESS} granted to the bot on top: the bot's own overwrite,
+ * if any, keeps its other bits, loses the denials of that access and moves last.
+ */
+export function withBotAccess(overwrites: readonly RawOverwrite[], botId: string): RawOverwrite[] {
+  const access = PermissionsBitField.resolve(
+    Object.keys(BOT_CHANNEL_ACCESS) as (keyof typeof BOT_CHANNEL_ACCESS)[],
+  );
+  const own = overwrites.find((o) => o.id === botId);
+  return [
+    ...overwrites.filter((o) => o.id !== botId),
+    {
+      id: botId,
+      type: OverwriteType.Member,
+      allow: (own?.allow ?? 0n) | access,
+      deny: (own?.deny ?? 0n) & ~access,
+    },
+  ];
+}
 
 /** Invite URL of the bot, with the scopes and permissions it needs. */
 export function inviteUrl(appId: string): string {
@@ -154,7 +201,7 @@ const slop = new SlashCommandBuilder()
       .addStringOption((o) =>
         o
           .setName('premise')
-          .setDescription('La prémisse, épinglée dans gameplay')
+          .setDescription('La prémisse, épinglée dans game-design')
           .setRequired(true)
           .setMinLength(1)
           .setMaxLength(OPTION_LIMITS.premise),

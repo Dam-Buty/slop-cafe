@@ -14,7 +14,7 @@ function message(id: string, created_at: string, extra: Partial<MessageInput> = 
   return {
     id,
     slop_id: 1,
-    channel: 'gameplay',
+    channel: 'game-design',
     channel_id: 'c1',
     thread_id: null,
     author: { id: 'u1', name: 'Alice', bot: false },

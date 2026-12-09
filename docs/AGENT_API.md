@@ -18,11 +18,11 @@ Les erreurs suivent le format commun `{ "error": { "code", "message" } }` : `400
 
 `GET /api/slops/:slug/discussions?channel=&since=&limit=&cursor=`
 
-Les messages des salons du slop (`gameplay`, `lore`, `progression`, `last-build`, `feedback`, `votes`) et de leurs fils, avec leurs réactions, **dans l'ordre chronologique**. Les messages du bot (prémisse, annonces de builds, sondages, résultats) en font partie, avec `author.bot: true`.
+Les messages des trois salons du slop (`game-design` pour toute la discussion du jeu, `last-build` pour les annonces de builds et les retours de partie, `votes` pour les sondages) et de leurs fils, avec leurs réactions, **dans l'ordre chronologique**. Les messages du bot (prémisse, annonces de builds, sondages, résultats) en font partie, avec `author.bot: true`.
 
 | Paramètre | Défaut | |
 |---|---|---|
-| `channel` | tous | un salon : `gameplay`, `lore`… |
+| `channel` | tous | un salon : `game-design`, `last-build` ou `votes`. Un autre nom renvoie `400`. |
 | `since` | — | date ISO 8601 : seulement les messages créés à partir de cette date. |
 | `limit` | 50 | de 1 à 200. |
 | `cursor` | — | le `next_cursor` de la page précédente. |
@@ -32,7 +32,7 @@ Les messages des salons du slop (`gameplay`, `lore`, `progression`, `last-build`
   "messages": [
     {
       "id": "1316000000000000001",
-      "channel": "gameplay",
+      "channel": "game-design",
       "thread_id": null,
       "author": { "id": "100000000000000001", "name": "Alice", "bot": false },
       "content": "Et si la cuillère pouvait être améliorée ?",

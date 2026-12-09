@@ -110,11 +110,11 @@ describe('authentication', () => {
 
 describe('GET /api/slops/:slug/discussions', () => {
   it('pages through messages and reactions in chronological order', async () => {
-    const gameplay = await channelId('gameplay');
-    const lore = await channelId('lore');
-    for (let i = 0; i < 5; i++) await discord.post(gameplay, ALICE, `idée ${i}`);
-    const loreMessage = await discord.post(lore, ALICE, 'Gérard le trou noir');
-    await discord.react(loreMessage.id, '🕳️', '2');
+    const gameDesign = await channelId('game-design');
+    const lastBuild = await channelId('last-build');
+    for (let i = 0; i < 5; i++) await discord.post(gameDesign, ALICE, `idée ${i}`);
+    const feedback = await discord.post(lastBuild, ALICE, 'Gérard le trou noir a mangé ma save');
+    await discord.react(feedback.id, '🕳️', '2');
 
     const seen: string[] = [];
     let cursor: string | null = null;
@@ -128,34 +128,37 @@ describe('GET /api/slops/:slug/discussions', () => {
       cursor = body.next_cursor;
       pages++;
     } while (cursor);
-    // The pinned premise first, then the five ideas, then the lore.
+    // The pinned premise first, then the five ideas, then the feedback on the build.
     expect(seen.slice(1)).toEqual([
       ...[0, 1, 2, 3, 4].map((i) => `idée ${i}`),
-      'Gérard le trou noir',
+      'Gérard le trou noir a mangé ma save',
     ]);
     expect(pages).toBe(4);
 
-    const res = await get(`/api/slops/${SLUG}/discussions?channel=lore`);
+    const res = await get(`/api/slops/${SLUG}/discussions?channel=last-build`);
     const body = (await res.json()) as DiscussionsResponse;
     expect(body.messages).toEqual([
       expect.objectContaining({
-        channel: 'lore',
+        channel: 'last-build',
         reactions: [{ emoji: '🕳️', count: 1, users: ['2'] }],
       }),
     ]);
     expect(body.next_cursor).toBeNull();
 
     const since = await get(
-      `/api/slops/${SLUG}/discussions?since=${encodeURIComponent(loreMessage.createdAt)}`,
+      `/api/slops/${SLUG}/discussions?since=${encodeURIComponent(feedback.createdAt)}`,
     );
     expect(((await since.json()) as DiscussionsResponse).messages.map((m) => m.id)).toEqual([
-      loreMessage.id,
+      feedback.id,
     ]);
   });
 
   it('validates the query and the slug', async () => {
     for (const query of [
       'channel=mechanics',
+      'channel=gameplay',
+      'channel=lore',
+      'channel=feedback',
       'limit=0',
       'limit=201',
       'since=hier',
@@ -253,11 +256,11 @@ describe('polls and decisions', () => {
   });
 
   it('keeps archived slops readable', async () => {
-    await discord.post(await channelId('feedback'), ALICE, 'Trop bien');
+    await discord.post(await channelId('last-build'), ALICE, 'Trop bien');
     await services.community.updateSlop(SLUG, { status: 'archived' });
     const slop = (await services.community.getSlop(SLUG)) as Slop;
     expect(slop.status).toBe('archived');
-    const res = await get(`/api/slops/${SLUG}/discussions?channel=feedback`);
+    const res = await get(`/api/slops/${SLUG}/discussions?channel=last-build`);
     expect(((await res.json()) as DiscussionsResponse).messages).toHaveLength(1);
   });
 });

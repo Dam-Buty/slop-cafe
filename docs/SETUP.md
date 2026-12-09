@@ -33,6 +33,22 @@ Seuls les membres qui ont ce rôle peuvent lancer `/slop new` et `/slop archive`
 2. Onglet **Gérer les membres** du rôle > **Ajouter des membres** : ajoutez-vous, et les autres personnes qui lanceront les slops.
 3. Dans la liste des rôles, **…** à droite du rôle (ou clic droit) > **Copier l'identifiant du rôle**. Notez-le : c'est `DISCORD_ADMIN_ROLE_ID`.
 
+### Facultatif : la catégorie modèle
+
+Par défaut, la catégorie d'un slop et ses salons prennent les permissions par défaut du serveur : tout le monde les voit et y écrit. Pour décider une fois pour toutes qui voit et qui écrit (par exemple, réserver les slops à un rôle `joueurs`), préparez une catégorie modèle : chaque `/slop new` recopie ses permissions sur la nouvelle catégorie, et ses trois salons sont synchronisés avec elle.
+
+1. Clic droit dans la liste des salons > **Créer une catégorie**. Nommez-la (`modèle-slop`) et rendez-la **privée** si personne n'a besoin de la voir : elle ne sert qu'à porter des permissions, aucun salon dedans.
+2. Clic droit sur la catégorie > **Modifier la catégorie** > **Permissions** : réglez `@everyone`, les rôles et les membres comme vous voulez que soit chaque slop. Seuls les remplacements (rôles et membres) sont recopiés.
+3. Clic droit sur la catégorie > **Copier l'identifiant du salon** : c'est `DISCORD_TEMPLATE_CATEGORY_ID`.
+
+Ce qu'il faut savoir :
+
+- **Le bot garde toujours la main.** Même si le modèle refuse tout à `@everyone`, le bot ajoute sur la catégorie un remplacement à son nom (voir les salons, écrire, lire l'historique, intégrer des liens, épingler, publier des sondages). Inutile de l'ajouter au modèle.
+- **Le modèle ne peut accorder ou refuser que des permissions que le bot a lui-même** (celles de l'étape 4) : c'est une règle de Discord pour tout bot qui pose des permissions. Si le modèle touche à une permission que le bot n'a pas (Gérer les messages, Mentionner @everyone, Gérer les permissions…), Discord refuse la création et `/slop new` répond « permissions du bot ? » sans rien laisser derrière lui. Retirez-la du modèle.
+- **Modèle introuvable** (supprimé, mauvais identifiant, ou un salon au lieu d'une catégorie) : le slop est créé quand même, avec les permissions par défaut, et les logs portent l'avertissement `Template category not found (DISCORD_TEMPLATE_CATEGORY_ID)`.
+- **Modifier le modèle ne change que les slops suivants.** Les slops existants gardent leurs permissions, à régler à la main si besoin.
+- **L'archivage passe par-dessus.** `/slop archive` retire le droit d'écrire à `@everyone` et à chaque rôle ou membre qui a un remplacement sur la catégorie, donc aussi aux rôles autorisés par le modèle (les administrateurs du serveur écrivent partout, c'est Discord).
+
 ### Noter l'ID du serveur et un lien d'invitation
 
 - Clic droit sur l'icône du serveur > **Copier l'identifiant du serveur** : c'est `DISCORD_GUILD_ID`.
@@ -131,11 +147,11 @@ Le strict minimum, avec la raison de chacune (la même liste que celle affichée
 |---|---|
 | View Channels | voir les salons d'un slop, pour y poster et en lire les messages. |
 | Read Message History | relire les messages postés pendant que le backend était arrêté, pour que l'agent n'en rate aucun. |
-| Manage Channels | créer la catégorie et les six salons d'un slop (`gameplay`, `lore`, `progression`, `last-build`, `feedback`, `votes`), et les supprimer si la création échoue à mi-chemin. |
-| Manage Roles | modifier les permissions de la catégorie et de ses salons pour archiver un slop en lecture seule (« Gérer les permissions » au niveau d'un salon). Le bot ne crée et ne modifie aucun rôle. |
+| Manage Channels | créer la catégorie et les trois salons d'un slop (`game-design`, `last-build`, `votes`), et les supprimer si la création échoue à mi-chemin. |
+| Manage Roles | poser les permissions de la catégorie et de ses salons : celles de la catégorie modèle à la création, la lecture seule à l'archivage (« Gérer les permissions » au niveau d'un salon). Le bot ne crée et ne modifie aucun rôle. |
 | Send Messages | poster la prémisse, les annonces de builds et l'état des objectifs communautaires. |
 | Embed Links | afficher leaderboards, builds et objectifs en encadrés (embeds). |
-| Pin Messages | épingler la prémisse dans `gameplay`. |
+| Pin Messages | épingler la prémisse dans `game-design`. |
 | Send Polls | publier dans `votes` les sondages lancés par l'agent du slop. C'est la seule chose que l'agent peut faire poster au bot. |
 | Send Messages in Threads | jamais utilisée pour poster. Discord ne laisse un bot refuser une permission dans un salon que s'il l'a lui-même, et l'archivage la refuse à `@everyone`. |
 | Create Public Threads | idem : refusée à `@everyone` à l'archivage. |
@@ -254,8 +270,8 @@ Vérifiez :
 1. Les logs affichent `Discord bot connected as slop-cafe#…`, et aucune erreur `The bot is not a member of DISCORD_GUILD_ID`. Le bot passe en ligne dans Discord.
 2. `curl localhost:3000/health` renvoie `"integrations":{"discord_bot":true,"discord_oauth":true,"deepseek":true}` (`deepseek` à `false` si vous n'avez pas de clé).
 3. http://localhost:3000 affiche la page d'accueil avec le bouton « Rejoindre le Discord » ; « Se connecter avec Discord » ramène sur le site, connecté.
-4. Dans Discord, `/slop new slug:test-setup title:Test premise:Vérifier que tout marche`, avec le rôle admin : une catégorie « Slop of the week … · Test » apparaît avec six salons (`gameplay`, `lore`, `progression`, `last-build`, `feedback`, `votes`), et la prémisse est épinglée dans `gameplay`. Sans le rôle, la commande est refusée.
-5. `/slop archive slug:test-setup` : la catégorie passe en lecture seule pour `@everyone`.
+4. Dans Discord, `/slop new slug:test-setup title:Test premise:Vérifier que tout marche`, avec le rôle admin : une catégorie « Slop of the week … · Test » apparaît avec trois salons (`game-design`, `last-build`, `votes`), et la prémisse est épinglée dans `game-design`. Avec `DISCORD_TEMPLATE_CATEGORY_ID`, la catégorie et ses salons ont les permissions du modèle (onglet **Permissions** de la catégorie, et « Synchronisé avec la catégorie » sur chaque salon). Sans le rôle, la commande est refusée.
+5. `/slop archive slug:test-setup` : la catégorie passe en lecture seule pour `@everyone` (et pour les rôles autorisés par le modèle).
 
 Ce slop de test n'existe que dans votre base locale (`./data`) : supprimez sa catégorie et ses salons à la main dans Discord (le bot le tolère), puis arrêtez `npm run dev` avant de passer à la suite.
 
@@ -332,12 +348,12 @@ Cochez ensuite la checklist ci-dessous.
 **Le bot en production**
 
 - [ ] Le bot est en ligne dans Discord.
-- [ ] `/slop new` avec le rôle admin crée la catégorie, les six salons et épingle la prémisse ; sans le rôle, la commande est refusée.
-- [ ] Le bot lit les salons : un message posté dans `gameplay` (et une réaction dessus) apparaît dans `/discussions`, avec son texte. Un texte vide veut dire que **Message Content Intent** n'est pas activé dans le portail (étape 2).
+- [ ] `/slop new` avec le rôle admin crée la catégorie, les trois salons et épingle la prémisse dans `game-design` ; sans le rôle, la commande est refusée. Avec une catégorie modèle, la nouvelle catégorie a ses permissions et aucun avertissement `Template category not found` n'apparaît dans les logs.
+- [ ] Le bot lit les salons : un message posté dans `game-design` (et une réaction dessus) apparaît dans `/discussions`, avec son texte. Un texte vide veut dire que **Message Content Intent** n'est pas activé dans le portail (étape 2).
 
   ```sh
   read -rs AGENT_TOKEN && export AGENT_TOKEN
-  curl -s -H "Authorization: Bearer $AGENT_TOKEN" "https://slop-cafe.lazone.at/api/slops/<slug>/discussions?channel=gameplay"
+  curl -s -H "Authorization: Bearer $AGENT_TOKEN" "https://slop-cafe.lazone.at/api/slops/<slug>/discussions?channel=game-design"
   ```
 
 - [ ] Les sondages passent : un sondage lancé par l'API apparaît dans `votes` ; le clore à la main par l'API fait poster le résultat dans `votes` (au bout de quelques secondes à quelques minutes, le temps que Discord finalise le décompte), et la décision apparaît dans `/decisions`.

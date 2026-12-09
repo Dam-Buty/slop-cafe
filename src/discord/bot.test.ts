@@ -1,3 +1,4 @@
+import { OverwriteType, PermissionFlagsBits } from 'discord.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BusEvents } from '../contracts/bus.js';
 import { CHANNEL_KINDS, isoWeek, type Slop } from '../contracts/community.js';
@@ -8,7 +9,8 @@ import { createEventsModule } from '../events/index.js';
 import { createTestConfig, createTestServices } from '../testing/index.js';
 import { MissingChannelError } from './adapter.js';
 import type { Invoker, SlopBot } from './bot.js';
-import { FakeDiscord } from './fake-discord.js';
+import type { RawOverwrite } from './commands.js';
+import { FAKE_BOT_ID, FakeDiscord } from './fake-discord.js';
 import { createSlopBot, startAutomations } from './index.js';
 
 const ADMIN_ROLE = '900000000000000001';
@@ -147,7 +149,7 @@ describe('/slop new', () => {
       name: `Slop of the week ${isoWeek()} · Put Out The Sun`,
     });
     const children = [...discord.channels.values()].filter((c) => c.parentId === category?.id);
-    expect(children.map((c) => c.name)).toEqual([...CHANNEL_KINDS]);
+    expect(children.map((c) => c.name)).toEqual(['game-design', 'last-build', 'votes']);
     expect(children.every((c) => c.type === 'text' && c.topic)).toBe(true);
 
     const recorded = await services.community.listChannels('put-out-the-sun');
@@ -155,14 +157,14 @@ describe('/slop new', () => {
       children.map((c) => [c.name, c.id]),
     );
 
-    const [premise] = discord.messagesIn(await channelId('put-out-the-sun', 'gameplay'));
+    const [premise] = discord.messagesIn(await channelId('put-out-the-sun', 'game-design'));
     expect(premise?.pinned).toBe(true);
     expect(premise?.message.content).toContain(
       '> Éteindre le soleil\n> en commençant par cracher dessus.',
     );
     expect(premise?.message.content).toContain('https://slop.test/play/put-out-the-sun');
 
-    expect(reply.content).toContain(`<#${await channelId('put-out-the-sun', 'gameplay')}>`);
+    expect(reply.content).toContain(`<#${await channelId('put-out-the-sun', 'game-design')}>`);
     expect(reply.content).toContain('adresse par défaut');
     expect(emitted).toEqual([{ name: 'slop.created', payload: { slop, channels: recorded } }]);
   });
@@ -221,11 +223,11 @@ describe('/slop new', () => {
   });
 
   it('rolls back the Discord channels when a creation fails half-way', async () => {
-    discord.failOn('createTextChannel', new Error('Missing Permissions'), 3);
+    discord.failOn('createTextChannel', new Error('Missing Permissions'), 2);
     const reply = await newSlop();
     expect(reply.content).toContain('Rien n’a été enregistré');
     expect(discord.channels.size).toBe(0);
-    expect(discord.deleted).toHaveLength(4); // category + 3 channels
+    expect(discord.deleted).toHaveLength(3); // category + 2 channels
     expect(await services.community.getSlop('put-out-the-sun')).toBeNull();
     expect(emitted).toEqual([]);
   });
@@ -237,6 +239,99 @@ describe('/slop new', () => {
     expect(logs).toContainEqual(
       expect.objectContaining({ level: 'warn', message: 'Could not pin the premise' }),
     );
+  });
+});
+
+describe('/slop new with a template category (DISCORD_TEMPLATE_CATEGORY_ID)', () => {
+  const EVERYONE = 'g';
+  const PLAYERS = '700000000000000001';
+  const VIEW = PermissionFlagsBits.ViewChannel;
+  const SEND = PermissionFlagsBits.SendMessages;
+  const TEMPLATE: RawOverwrite[] = [
+    { id: EVERYONE, type: OverwriteType.Role, allow: 0n, deny: VIEW | SEND },
+    { id: PLAYERS, type: OverwriteType.Role, allow: VIEW | SEND, deny: 0n },
+    { id: ALICE, type: OverwriteType.Member, allow: 0n, deny: SEND },
+    // A careless admin who locked the bot out of the template too.
+    { id: FAKE_BOT_ID, type: OverwriteType.Member, allow: 0n, deny: VIEW | SEND },
+  ];
+
+  function botWithTemplate(templateCategoryId: string): SlopBot {
+    const config = { ...services.config };
+    config.discordBot = { ...(config.discordBot as NonNullable<typeof config.discordBot>) };
+    config.discordBot.templateCategoryId = templateCategoryId;
+    return createSlopBot({ ...services, config }, { stats }, discord);
+  }
+
+  async function slopChannels() {
+    const slop = (await services.community.getSlop('put-out-the-sun')) as Slop;
+    const category = discord.channels.get(slop.discord_category_id as string);
+    const children = [...discord.channels.values()].filter((c) => c.parentId === category?.id);
+    return { category, children };
+  }
+
+  it('copies the template overwrites to the category and its three channels, bot access on top', async () => {
+    const template = discord.addCategory('Modèle', TEMPLATE);
+    bot = botWithTemplate(template);
+    expect((await newSlop()).content).toContain('créé');
+
+    const { category, children } = await slopChannels();
+    expect(children.map((c) => c.name)).toEqual(['game-design', 'last-build', 'votes']);
+    const others = (category?.overwrites ?? []).filter((o) => o.id !== FAKE_BOT_ID);
+    expect(others).toEqual(TEMPLATE.filter((o) => o.id !== FAKE_BOT_ID));
+    const own = category?.overwrites.find((o) => o.id === FAKE_BOT_ID);
+    expect(own).toMatchObject({ type: OverwriteType.Member, deny: 0n });
+    expect((own?.allow ?? 0n) & (VIEW | SEND)).toBe(VIEW | SEND);
+    // Synced: every channel has exactly the category's overwrites.
+    for (const child of children) expect(child.overwrites).toEqual(category?.overwrites);
+    // The template itself is untouched.
+    expect(discord.channels.get(template)?.overwrites).toEqual(TEMPLATE);
+    // The premise is still pinned, the bot can post there.
+    const [premise] = discord.messagesIn(await channelId('put-out-the-sun', 'game-design'));
+    expect(premise?.pinned).toBe(true);
+  });
+
+  it.each([
+    ['deleted', () => '123456789012345678'],
+    ['not a category', () => discord.createThread('nowhere')],
+  ])(
+    'falls back to the default permissions, with a warning, when the template is %s',
+    async (_label, makeTemplate) => {
+      const templateId = makeTemplate();
+      bot = botWithTemplate(templateId);
+      expect((await newSlop()).content).toContain('créé');
+
+      const { category, children } = await slopChannels();
+      expect(category?.overwrites).toEqual([]);
+      expect(children).toHaveLength(3);
+      expect(logs).toContainEqual(
+        expect.objectContaining({
+          level: 'warn',
+          message: expect.stringContaining('DISCORD_TEMPLATE_CATEGORY_ID'),
+          fields: expect.objectContaining({ template_category_id: templateId }),
+        }),
+      );
+    },
+  );
+
+  it('still rolls back on any other Discord failure', async () => {
+    bot = botWithTemplate(discord.addCategory('Modèle', TEMPLATE));
+    discord.failOn('createCategory', new Error('Missing Permissions'));
+    expect((await newSlop()).content).toContain('Rien n’a été enregistré');
+    expect(await services.community.getSlop('put-out-the-sun')).toBeNull();
+  });
+
+  it('keeps the default permissions without a template', async () => {
+    await newSlop();
+    const { category, children } = await slopChannels();
+    expect([category, ...children].every((c) => c?.overwrites.length === 0)).toBe(true);
+  });
+
+  it('archives a templated slop read-only like any other', async () => {
+    bot = botWithTemplate(discord.addCategory('Modèle', TEMPLATE));
+    await newSlop();
+    await bot.handle({ name: 'slop archive', slug: 'put-out-the-sun' }, ADMIN);
+    const { category, children } = await slopChannels();
+    expect([category, ...children].every((c) => c?.locked)).toBe(true);
   });
 });
 
@@ -474,11 +569,11 @@ describe('community goals', () => {
 describe('channels deleted by hand', () => {
   it('forgets a deleted channel, and the category of a slop', async () => {
     await newSlop();
-    const feedback = await channelId('put-out-the-sun', 'feedback');
-    await bot.channelDeleted(feedback);
+    const votes = await channelId('put-out-the-sun', 'votes');
+    await bot.channelDeleted(votes);
     expect(
       (await services.community.listChannels('put-out-the-sun')).map((c) => c.kind),
-    ).not.toContain('feedback');
+    ).not.toContain('votes');
 
     const categoryId = (await services.community.getSlop('put-out-the-sun'))
       ?.discord_category_id as string;

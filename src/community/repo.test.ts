@@ -99,28 +99,28 @@ describe.each([
     it('sets, replaces, orders, finds and removes channels', async () => {
       const repo = makeRepo();
       const sun = await repo.createSlop({ slug: 'sun', title: 'a', premise: 'b' });
-      await repo.setChannel('sun', 'feedback', 'c-feedback');
-      await repo.setChannel('sun', 'gameplay', 'c-gd-old');
-      await repo.setChannel('sun', 'gameplay', 'c-gd');
+      await repo.setChannel('sun', 'votes', 'c-votes');
+      await repo.setChannel('sun', 'game-design', 'c-gd-old');
+      await repo.setChannel('sun', 'game-design', 'c-gd');
       expect(await repo.listChannels('sun')).toEqual([
-        { slop_id: sun.id, kind: 'gameplay', discord_channel_id: 'c-gd' },
-        { slop_id: sun.id, kind: 'feedback', discord_channel_id: 'c-feedback' },
+        { slop_id: sun.id, kind: 'game-design', discord_channel_id: 'c-gd' },
+        { slop_id: sun.id, kind: 'votes', discord_channel_id: 'c-votes' },
       ]);
       expect(await repo.findChannel('c-gd')).toEqual({
         slop: sun,
-        channel: { slop_id: sun.id, kind: 'gameplay', discord_channel_id: 'c-gd' },
+        channel: { slop_id: sun.id, kind: 'game-design', discord_channel_id: 'c-gd' },
       });
       expect(await repo.findChannel('c-gd-old')).toBeNull();
-      await repo.removeChannel('sun', 'gameplay');
-      await repo.removeChannel('sun', 'lore');
-      expect((await repo.listChannels('sun')).map((c) => c.kind)).toEqual(['feedback']);
+      await repo.removeChannel('sun', 'game-design');
+      await repo.removeChannel('sun', 'last-build');
+      expect((await repo.listChannels('sun')).map((c) => c.kind)).toEqual(['votes']);
     });
 
     it('rejects unknown slops with NotFoundError', async () => {
       const repo = makeRepo();
       await expect(repo.listChannels('moon')).rejects.toThrow(NotFoundError);
-      await expect(repo.setChannel('moon', 'feedback', 'x')).rejects.toThrow(NotFoundError);
-      await expect(repo.removeChannel('moon', 'feedback')).rejects.toThrow(NotFoundError);
+      await expect(repo.setChannel('moon', 'votes', 'x')).rejects.toThrow(NotFoundError);
+      await expect(repo.removeChannel('moon', 'votes')).rejects.toThrow(NotFoundError);
     });
   });
 
@@ -208,52 +208,53 @@ describe('SqliteCommunityRepo persistence', () => {
   });
 });
 
-describe('migration 002_channel_kinds (#27)', () => {
-  it('maps the old channel kinds to the new ones and drops mechanics', async () => {
-    const db = openDatabases(':memory:');
-    // The schema as it was before #27: only community/001 applied.
-    db.community.exec(`CREATE TABLE schema_migrations (
-      module TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, applied_at TEXT NOT NULL,
-      PRIMARY KEY (module, version)) STRICT`);
+/** A community database with its migrations applied up to `version` (included), nothing after. */
+function communityAt(version: number) {
+  const db = openDatabases(':memory:');
+  db.community.exec(`CREATE TABLE schema_migrations (
+    module TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, applied_at TEXT NOT NULL,
+    PRIMARY KEY (module, version)) STRICT`);
+  const files = ['001_init', '002_channel_kinds'].slice(0, version);
+  for (const [i, name] of files.entries()) {
     db.community.exec(
-      readFileSync(new URL('./migrations/001_init.community.sql', import.meta.url), 'utf8'),
+      readFileSync(new URL(`./migrations/${name}.community.sql`, import.meta.url), 'utf8'),
     );
     db.community
-      .prepare("INSERT INTO schema_migrations VALUES ('community', 1, 'init', '2026-12-01')")
-      .run();
-    db.community
-      .prepare(
-        "INSERT INTO slops (id, slug, title, premise, week) VALUES (1, 'sun', 'S', 'P', '2026-49')",
-      )
-      .run();
+      .prepare("INSERT INTO schema_migrations VALUES ('community', ?, ?, '2026-12-01')")
+      .run(i + 1, name.slice(4));
+  }
+  db.community
+    .prepare(
+      "INSERT INTO slops (id, slug, title, premise, week) VALUES (1, 'sun', 'S', 'P', '2026-49')",
+    )
+    .run();
+  return db;
+}
+
+describe('migration 003_three_channels (#30)', () => {
+  it.each([
+    ['#27', 2, ['gameplay', 'lore', 'progression', 'last-build', 'feedback', 'votes']],
+    [
+      '#27 (001 only)',
+      1,
+      ['game-design', 'scenario', 'mechanics', 'progression', 'playable-build', 'feedback'],
+    ],
+  ])('starts from scratch on a base with the channels of %s', async (_label, version, kinds) => {
+    const db = communityAt(version);
     const insert = db.community.prepare(
       'INSERT INTO slop_channels (slop_id, kind, discord_channel_id) VALUES (1, ?, ?)',
     );
-    for (const kind of [
-      'game-design',
-      'scenario',
-      'mechanics',
-      'progression',
-      'playable-build',
-      'feedback',
-    ]) {
-      insert.run(kind, `c-${kind}`);
-    }
+    for (const kind of kinds) insert.run(kind, `c-${kind}`);
 
     runMigrations(db);
     const repo = createCommunityRepo(db.community);
-    expect((await repo.listChannels('sun')).map((c) => [c.kind, c.discord_channel_id])).toEqual([
-      ['gameplay', 'c-game-design'],
-      ['lore', 'c-scenario'],
-      ['progression', 'c-progression'],
-      ['last-build', 'c-playable-build'],
-      ['feedback', 'c-feedback'],
-    ]);
-    await repo.setChannel('sun', 'votes', 'c-votes');
+    expect(await repo.listChannels('sun')).toEqual([]);
+    // The slop itself stays, and takes the new channel kinds.
+    await repo.setChannel('sun', 'game-design', 'c-new');
     expect(() =>
       db.community
         .prepare(
-          "INSERT INTO slop_channels (slop_id, kind, discord_channel_id) VALUES (1, 'mechanics', 'x')",
+          "INSERT INTO slop_channels (slop_id, kind, discord_channel_id) VALUES (1, 'gameplay', 'x')",
         )
         .run(),
     ).toThrow(/CHECK/);
