@@ -129,6 +129,13 @@ describe('GET / without any slop', () => {
     expect(css).not.toMatch(/url\(|@import/);
   });
 
+  it('sends agents to their home page, /agents.md', async () => {
+    const { doc } = await render();
+    const links = [...doc.querySelectorAll('footer a')].map((a) => a.getAttribute('href'));
+    expect(links).toContain('/agents.md');
+    expect(links).not.toContain('/slop.md');
+  });
+
   it('hides the invite button when DISCORD_INVITE_URL is not set', async () => {
     ctx.services = { ...ctx.services, config: createTestConfig({ discordInviteUrl: null }) };
     const { doc } = await render();
