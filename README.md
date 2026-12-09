@@ -1,13 +1,38 @@
 # slop-cafe
 
-Backend de slop-cafe, une communauté Discord qui fabrique chaque semaine un jeu incrémental (un « slop »), y joue, puis l'oublie. Un seul process TypeScript fait tourner :
+Slop-cafe est une communauté Discord qui invente chaque semaine un jeu incrémental à partir d'une prémisse ridicule, le construit ensemble et y joue. Vider un trou noir à la petite cuillère, par exemple.
+
+## Le concept
+
+Chaque semaine, un **slop** :
+
+- **une prémisse**, lancée par `/slop new` sur Discord : le bot crée une catégorie et ses salons (`game-design`, `scenario`, `mechanics`, `progression`, `playable-build`, `feedback`) et épingle la prémisse ;
+- **une discussion** : les joueurs y parlent game design, mécaniques et progression, et des agents en tirent des specs et du code ;
+- **un build jouable dans le navigateur**, qui évolue au fil de la semaine. Chaque déploiement est annoncé sur Discord, et chaque version garde son URL ;
+- **des classements, des objectifs communautaires et un générique** où chaque intervenant, humain ou agent, reçoit un titre de poste inventé dans l'esprit du jeu.
+
+Ce qui compte, c'est ce qui sort du processus collectif : des mécaniques que personne n'avait prévues, et voir sa suggestion devenir une feature. Si une prémisse prend bien dans la communauté, on peut la faire vivre au-delà de sa semaine, voire en faire un vrai jeu.
+
+Ce repo est le **backend**. Un seul process TypeScript fait tourner :
 
 - le bot Discord et ses automatisations ;
 - le backend d'événements des jeux (journal, leaderboards, objectifs communautaires) ;
 - le méta-backend communautaire (slops, channels, builds, membres) ;
-- l'hébergement web (page d'accueil, builds jouables).
+- l'hébergement web (page d'accueil, builds jouables), sur https://slop-cafe.lazone.at.
 
-Le cahier des charges complet est dans [BRIEF.md](BRIEF.md), et le suivi des lots dans l'[issue #12](https://github.com/Dam-Buty/slop-cafe/issues/12).
+Les jeux, eux, vivent chacun dans un repo public de l'organisation [Slop-Cafe](https://github.com/Slop-Cafe), créé depuis le modèle [`Slop-Cafe/slop-template`](https://github.com/Slop-Cafe/slop-template) (voir [docs/GAMES.md](docs/GAMES.md)).
+
+## Documentation
+
+| Document | Pour |
+|---|---|
+| [docs/SETUP.md](docs/SETUP.md) | mettre en place une instance depuis zéro : serveur et bot Discord, OAuth2, `.env` variable par variable, clé DeepSeek, organisation GitHub, checklist de mise en ligne. |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | déployer, mettre à jour et sauvegarder l'instance de lazone (Docker, Traefik). |
+| [docs/GAMES.md](docs/GAMES.md) | faire un jeu : conventions, SDK, manifeste `slop.json`, crédits, déploiement, checklist « nouveau slop ». |
+| [`.env.example`](.env.example) | toutes les variables de configuration, commentées. |
+| [BRIEF.md](BRIEF.md) | le cahier des charges complet du backend. |
+
+Le suivi des lots est dans l'[issue #12](https://github.com/Dam-Buty/slop-cafe/issues/12).
 
 ## Lancer en local
 
@@ -19,7 +44,7 @@ npm run dev          # http://localhost:3000, rechargement à chaud
 curl localhost:3000/health
 ```
 
-Aucune variable d'environnement n'est nécessaire en développement : les secrets prennent des valeurs de dev, et le bot Discord, la connexion Discord et DeepSeek se désactivent avec un avertissement. Pour les activer, copiez `.env.example` en `.env` et remplissez-le (`.env` est lu au démarrage s'il existe).
+Aucune variable d'environnement n'est nécessaire en développement : les secrets prennent des valeurs de dev, et le bot Discord, la connexion Discord et DeepSeek se désactivent avec un avertissement. Pour les activer, copiez `.env.example` en `.env` et remplissez-le en suivant [docs/SETUP.md](docs/SETUP.md) (`.env` est lu au démarrage s'il existe). Pour développer, utilisez une application Discord et un serveur de test à vous : deux process connectés avec le même token de bot reçoivent tous les deux les commandes.
 
 | Commande | Rôle |
 |---|---|
@@ -53,6 +78,12 @@ src/
   landing/        page d'accueil (L7)
   discord/        bot, commandes, automatisations (L5)
   sdk/            SDK client servi en /sdk.js (L2)
+docs/             SETUP.md, DEPLOY.md, GAMES.md
+examples/
+  demo-clicker/   jeu de démo et test de bout en bout (L9), base du repo modèle
+scripts/          outils de build (copie des migrations dans dist/)
+data/             bases SQLite et builds des jeux (gitignoré, DATA_DIR)
+Dockerfile, docker-compose.yml, deploy.sh   conteneur et déploiement lazone (L8)
 ```
 
 ### Comment un module se branche
@@ -173,3 +204,11 @@ Choix faits pendant L0, là où le brief laissait la porte ouverte.
 - **Déploiement** : `scripts/commits.mjs` (sans dépendance) produit `commits.json`, `scripts/deploy.sh` fait l'archive et l'appel `curl`. Le workflow d'exemple appelle le script ; le test e2e aussi, si bien que le chemin testé est celui de la CI des jeux. Un 409 (commit déjà déployé) n'est pas une erreur. Les commits de merge sont exclus du générique.
 - **Le test e2e tourne dans un seul process vitest** : le vrai backend (`createServices` + `createApp`, bases dans un dossier temporaire, sans bot Discord ni `.env`) et Chromium piloté par la bibliothèque `playwright`. DeepSeek est doublé en remplaçant `fetch` pour `api.deepseek.com` avant la création de l'app : le vrai client DeepSeek (prompt, mode JSON, parsing) est exercé, sans réseau. Le slop et le membre sont créés par le `CommunityRepo`, comme le feraient `/slop new` et une connexion Discord ; la session est signée par le code du module auth.
 - **CI** : un job `e2e` à côté de `check` (installation du jeu, ses tests unitaires, Chromium, puis `npm run test:e2e`). `npm run typecheck` vérifie aussi `examples/demo-clicker/e2e/`.
+
+### Documentation et mise en ligne (L10)
+
+- **Exemple de prémisse.** Les docs prennent « vider un trou noir à la petite cuillère » (`empty-a-black-hole`) plutôt que l'exemple du brief (`put-out-the-sun`), et mettent en avant des prémisses fun et des jeux qui peuvent continuer à vivre plutôt que l'autodérision (#24). BRIEF.md et les exemples du code (contrats, tests) gardent l'ancien exemple.
+- **URL d'invitation écrite en clair dans SETUP.md**, avec l'entier de permissions de `commands.ts` (`2252178039262224`). `npm run discord:register` l'affiche aussi, mais seulement après avoir enregistré les commandes, ce qui suppose le bot déjà présent sur le serveur.
+- **Un token de bot, un process.** SETUP.md fait tester l'instance en local avant la mise en ligne, puis recommande une seconde application Discord et un serveur de test pour développer : deux process connectés avec le même token recevraient tous les deux les commandes, chacun avec sa propre base.
+- **Démo en ligne.** Le jeu de démo est mis en ligne sous le slug `demo-clicker` (fixé dans son `slop.json`), créé par `/slop new` avec ce repo comme `repo`, et déployé à la main avec `scripts/deploy.sh` et le `DEPLOY_TOKEN` de production. Son générique reste vide tant qu'aucun commit n'est postérieur à la création du slop. On peut l'archiver une fois la chaîne vérifiée.
+- **`.env.example`** liste exactement les variables lues par `src/config.ts`, ni plus ni moins. Ses commentaires sont en anglais, comme le code ; les docs sont en français.
