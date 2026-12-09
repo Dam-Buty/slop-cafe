@@ -6,8 +6,8 @@ Slop-cafe est une communauté Discord qui invente chaque semaine un jeu incréme
 
 Chaque semaine, un **slop** :
 
-- **une prémisse**, lancée par `/slop new` sur Discord : le bot crée une catégorie et ses salons (`game-design`, `scenario`, `mechanics`, `progression`, `playable-build`, `feedback`) et épingle la prémisse ;
-- **une discussion** : les joueurs y parlent game design, mécaniques et progression, et des agents en tirent des specs et du code ;
+- **une prémisse**, lancée par `/slop new` sur Discord : le bot crée une catégorie et ses salons (`gameplay`, `lore`, `progression`, `last-build`, `feedback`, `votes`) et épingle la prémisse dans `gameplay` ;
+- **une discussion** : les joueurs y parlent gameplay, lore et progression, votent dans `votes` sur les sondages de l'agent du slop, et des agents en tirent des specs et du code ;
 - **un build jouable dans le navigateur**, qui évolue au fil de la semaine. Chaque déploiement est annoncé sur Discord, et chaque version garde son URL ;
 - **des classements, des objectifs communautaires et un générique** où chaque intervenant, humain ou agent, reçoit un titre de poste inventé dans l'esprit du jeu.
 
@@ -18,6 +18,7 @@ Ce repo est le **backend**. Un seul process TypeScript fait tourner :
 - le bot Discord et ses automatisations ;
 - le backend d'événements des jeux (journal, leaderboards, objectifs communautaires) ;
 - le méta-backend communautaire (slops, channels, builds, membres) ;
+- la lecture des salons des slops et les sondages, servis à l'agent du slop par son API ;
 - l'hébergement web (page d'accueil, builds jouables), sur https://slop-cafe.lazone.at.
 
 Les jeux, eux, vivent chacun dans un repo public de l'organisation [Slop-Cafe](https://github.com/Slop-Cafe), créé depuis le modèle [`Slop-Cafe/slop-template`](https://github.com/Slop-Cafe/slop-template) (voir [docs/GAMES.md](docs/GAMES.md)).
@@ -29,6 +30,7 @@ Les jeux, eux, vivent chacun dans un repo public de l'organisation [Slop-Cafe](h
 | [docs/SETUP.md](docs/SETUP.md) | mettre en place une instance depuis zéro : serveur et bot Discord, OAuth2, `.env` variable par variable, clé DeepSeek, organisation GitHub, checklist de mise en ligne. |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | déployer, mettre à jour et sauvegarder l'instance de lazone (Docker, Traefik). |
 | [docs/GAMES.md](docs/GAMES.md) | faire un jeu : conventions, SDK, manifeste `slop.json`, crédits, déploiement, checklist « nouveau slop ». |
+| [docs/AGENT_API.md](docs/AGENT_API.md) | l'API de l'agent du slop : lire les discussions, lancer des sondages, lire les décisions. |
 | [`.env.example`](.env.example) | toutes les variables de configuration, commentées. |
 | [BRIEF.md](BRIEF.md) | le cahier des charges complet du backend. |
 
@@ -76,9 +78,10 @@ src/
   credits/        crédits : commits et DeepSeek (L4)
   auth/           OAuth Discord, sessions, /api/me (L6)
   landing/        page d'accueil (L7)
-  discord/        bot, commandes, automatisations (L5)
+  discord/        bot, commandes, automatisations, lecture des salons et sondages (L5, #27)
+  discussions/    messages, réactions, sondages et décisions ; API de l'agent (#27)
   sdk/            SDK client servi en /sdk.js (L2)
-docs/             SETUP.md, DEPLOY.md, GAMES.md
+docs/             SETUP.md, DEPLOY.md, GAMES.md, AGENT_API.md
 examples/
   demo-clicker/   jeu de démo et test de bout en bout (L9), base du repo modèle
 scripts/          outils de build (copie des migrations dans dist/)
@@ -88,12 +91,12 @@ Dockerfile, docker-compose.yml, deploy.sh   conteneur et déploiement lazone (L8
 
 ### Comment un module se branche
 
-Chaque module expose une fabrique dans son `index.ts`, avec une signature fixée dans `src/contracts/modules.ts`. `app.ts` construit les services partagés (`config`, `logger`, `bus`, `db`, `community`, `events`), appelle chaque fabrique et monte les routeurs à la racine. Un lot implémente sa fabrique dans son dossier et ne touche jamais `app.ts`.
+Chaque module expose une fabrique dans son `index.ts`, avec une signature fixée dans `src/contracts/modules.ts`. `app.ts` construit les services partagés (`config`, `logger`, `bus`, `db`, `community`, `events`, `discussions`), appelle chaque fabrique et monte les routeurs à la racine. Un lot implémente sa fabrique dans son dossier et ne touche jamais `app.ts`.
 
 - Chaque routeur est un `new Hono<AppEnv>()` qui déclare ses chemins complets (`/api/events`…).
 - `c.var.viewer` donne le visiteur courant (rempli par le middleware d'identité du module auth).
 - Les handlers peuvent lever les erreurs de `contracts/errors.ts` (`NotFoundError`, `ValidationError`…) : le gestionnaire global les transforme en réponse JSON `{ error: { code, message } }` avec le bon statut.
-- Les modules ne s'importent pas entre eux : ils communiquent par les contrats, le bus (`build.deployed`, `slop.created`, `slop.archived`) et les dépendances injectées par `app.ts` (`enrichManifest`, `stats`).
+- Les modules ne s'importent pas entre eux : ils communiquent par les contrats, le bus (`build.deployed`, `slop.created`, `slop.archived`) et les dépendances injectées par `app.ts` (`enrichManifest`, `stats`), et `index.ts` branche le bot sur l'API de l'agent (`setPollPublisher`).
 - `createEventStore` (L1) et `createCommunityRepo` (L3) renvoient les implémentations SQLite. Les doubles en mémoire de `src/testing/fakes.ts` restent disponibles pour les tests.
 
 ### Tests
@@ -176,13 +179,13 @@ Choix faits pendant L0, là où le brief laissait la porte ouverte.
 
 - **Adaptateur.** Toute la logique des commandes et des automatisations est dans `bot.ts`, qui ne parle à Discord qu'à travers l'interface `DiscordAdapter` (`adapter.ts`). `client.ts` l'implémente avec discord.js ; les tests utilisent un double en mémoire (`fake-discord.ts`) qui peut échouer sur commande.
 - **Démarrage non bloquant.** `startDiscord` rend la main tout de suite : la connexion se fait en arrière-plan, et un token invalide ou un Discord injoignable ne fait que logguer une erreur. Les automatisations échouent alors proprement (logguées), le serveur HTTP continue.
-- **Intents** : `Guilds` seulement, non privilégié. Il remplit le cache des salons et livre `CHANNEL_DELETE`. Les commandes slash arrivent avec les rôles de l'auteur, sans `GuildMembers` ni `MessageContent`.
-- **Permissions** (entier `2252178039262224`, détail et justification dans `commands.ts` et dans la sortie de `npm run discord:register`) : View Channels, Manage Channels, Manage Roles, Send Messages, Embed Links, Pin Messages, plus Send Messages in Threads, Create Public Threads et Create Private Threads. Ces trois dernières ne servent jamais à poster : Discord ne laisse un bot refuser une permission dans un salon que s'il la possède, et l'archivage les refuse à `@everyone`.
+- **Intents** (#27) : `Guilds`, `GuildMessages`, `MessageContent` (le seul privilégié, à activer dans le portail), `GuildMessageReactions` et `GuildMessagePolls`. Les commandes slash arrivent avec les rôles de l'auteur, sans `GuildMembers`. La liste et ses raisons sont dans `commands.ts` (`BOT_INTENT_REASONS`), affichées par `npm run discord:register`.
+- **Permissions** (entier `2815127992749072`, détail et justification dans `commands.ts` et dans la sortie de `npm run discord:register`) : View Channels, Read Message History, Manage Channels, Manage Roles, Send Messages, Embed Links, Pin Messages, Send Polls, plus Send Messages in Threads, Create Public Threads et Create Private Threads. Ces trois dernières ne servent jamais à poster : Discord ne laisse un bot refuser une permission dans un salon que s'il la possède, et l'archivage les refuse à `@everyone`. Un test vérifie que l'entier, les noms des permissions et ceux des intents correspondent aux tableaux de `docs/SETUP.md`.
 - **Rôle admin.** `/slop` est visible de tous, mais le bot vérifie `DISCORD_ADMIN_ROLE_ID` (même un administrateur du serveur doit avoir le rôle). Pour cacher la commande aux autres, on peut la restreindre dans Paramètres du serveur > Intégrations. `/leaderboard` est ouvert à tous et répond dans le salon ; les commandes admin et les erreurs répondent en privé (éphémère).
 - **`/slop new`** crée le slop directement en `active` (il n'y a pas de commande pour publier un brouillon). Discord d'abord, base ensuite : si la création des salons échoue à mi-chemin, ceux déjà créés sont supprimés et rien n'est enregistré. Le titre est limité à 70 caractères (pour que « Slop of the week 2026-50 · titre » tienne dans les 100 d'un nom de catégorie), la prémisse à 1 500. Sans l'option `repo`, l'URL `https://github.com/Slop-Cafe/<slug>` est enregistrée sans vérification, et la réponse le signale. Une prémisse impossible à épingler n'empêche pas la création.
 - **`/slop archive`** passe le slop en `archived`, puis refuse à `@everyone` d'écrire (messages, fils) dans la catégorie **et** dans chacun de ses salons : Discord ne propage pas les permissions d'une catégorie, c'est le client qui le fait quand on édite à la main. Le bot garde le droit de poster. La commande est idempotente : la relancer retente le verrouillage s'il avait échoué.
 - **`/leaderboard slug [id]`** : sans `id`, le premier leaderboard du manifeste du build courant, tous builds confondus, 10 lignes. Autocomplétion des slugs et des identifiants de leaderboard.
-- **Annonces.** Un build déployé est annoncé dans `playable-build` (lien, hash court sur 7 caractères, notes). Les objectifs communautaires y sont postés aussi, à la création du slop (via `slop.created`) puis chaque jour à **17 h UTC** pour les slops actifs qui en déclarent. Heure fixe plutôt que « toutes les 24 h » : un redémarrage ne fait pas poster deux fois. Si le process est arrêté à cette heure-là, la journée est sautée.
+- **Annonces.** Un build déployé est annoncé dans `last-build` (lien, hash court sur 7 caractères, notes). Les objectifs communautaires y sont postés aussi, à la création du slop (via `slop.created`) puis chaque jour à **17 h UTC** pour les slops actifs qui en déclarent. Heure fixe plutôt que « toutes les 24 h » : un redémarrage ne fait pas poster deux fois. Si le process est arrêté à cette heure-là, la journée est sautée.
 - **Aucune mention.** Le bot ne notifie jamais personne (`allowedMentions` vide), même si un titre, un nom de joueur ou des notes de build contiennent `@everyone`.
 - **Salons supprimés ou renommés à la main.** Les salons sont identifiés par leur id, donc un renommage ne change rien. Une suppression est repérée par l'événement `CHANNEL_DELETE` ou au premier envoi qui échoue : le bot loggue un avertissement et oublie le salon (ou l'id de catégorie). Il ne le recrée pas.
 
@@ -208,7 +211,21 @@ Choix faits pendant L0, là où le brief laissait la porte ouverte.
 ### Documentation et mise en ligne (L10)
 
 - **Exemple de prémisse.** Les docs prennent « vider un trou noir à la petite cuillère » (`empty-a-black-hole`) plutôt que l'exemple du brief (`put-out-the-sun`), et mettent en avant des prémisses fun et des jeux qui peuvent continuer à vivre plutôt que l'autodérision (#24). BRIEF.md et les exemples du code (contrats, tests) gardent l'ancien exemple.
-- **URL d'invitation écrite en clair dans SETUP.md**, avec l'entier de permissions de `commands.ts` (`2252178039262224`). `npm run discord:register` l'affiche aussi, mais seulement après avoir enregistré les commandes, ce qui suppose le bot déjà présent sur le serveur.
+- **URL d'invitation écrite en clair dans SETUP.md**, avec l'entier de permissions de `commands.ts` (`2815127992749072` depuis #27). `npm run discord:register` l'affiche aussi, mais seulement après avoir enregistré les commandes, ce qui suppose le bot déjà présent sur le serveur.
 - **Un token de bot, un process.** SETUP.md fait tester l'instance en local avant la mise en ligne, puis recommande une seconde application Discord et un serveur de test pour développer : deux process connectés avec le même token recevraient tous les deux les commandes, chacun avec sa propre base.
 - **Démo en ligne.** Le jeu de démo est mis en ligne sous le slug `demo-clicker` (fixé dans son `slop.json`), créé par `/slop new` avec ce repo comme `repo`, et déployé à la main avec `scripts/deploy.sh` et le `DEPLOY_TOKEN` de production. Son générique reste vide tant qu'aucun commit n'est postérieur à la création du slop. On peut l'archiver une fois la chaîne vérifiée.
 - **`.env.example`** liste exactement les variables lues par `src/config.ts`, ni plus ni moins. Ses commentaires sont en anglais, comme le code ; les docs sont en français.
+
+### Lecture des salons, sondages et API de l'agent (#27)
+
+- **Salons.** `/slop new` crée `gameplay` (prémisse épinglée), `lore`, `progression`, `last-build` (builds et objectifs), `feedback` et `votes` (sondages). Changement de contrat (`ChannelKind`) hors du gel de L0, fait dans un commit dédié. La migration `community/002_channel_kinds` reconstruit `slop_channels` (SQLite ne modifie pas une contrainte `CHECK`) avec une correspondance simple, puisque rien n'est en production : `game-design` → `gameplay`, `scenario` → `lore`, `playable-build` → `last-build`, `progression` et `feedback` inchangés, `mechanics` oublié (le salon Discord reste, il n'est plus suivi). Un slop créé avant n'a pas de `votes` : les sondages y sont refusés (409).
+- **L'agent passe par l'API**, avec son propre jeton `AGENT_TOKEN` (il peut écrire, contrairement à `API_READ_TOKEN`). Le bot reste la seule identité Discord. « Uniquement des sondages » est garanti par l'API : aucune route ne fait poster autre chose. Détail des routes : [docs/AGENT_API.md](docs/AGENT_API.md).
+- **Stockage** (module `discussions`, tables dans `community.db`, sans clé étrangère vers `slops`, comme les crédits) : `discussion_messages` (id Discord, slop, salon, fil, auteur avec son nom affiché et un drapeau bot, contenu, dates de création, d'édition et de suppression, réponse, pièces jointes en JSON), `discussion_reactions` (une ligne par message, émoji et membre), `polls`, `poll_votes` (votes en direct, remplacés par les votants définitifs à la clôture) et `decisions`. Les messages du bot (prémisse, annonces, sondages) sont stockés aussi : ils font partie du fil. Un sondage apparaît avec `📊 question` comme texte.
+- **Suppression.** Le message reste en base comme trace (`deleted_at`), mais son contenu et ses pièces jointes sont effacés : son auteur ne voulait plus qu'on le lise. Une édition qui arrive après est ignorée.
+- **Ingestion.** `client.ts` traduit les événements de discord.js (avec les partials `Message`, `Channel`, `Reaction`, `User`, `Poll`, `PollAnswer`, pour les messages hors cache) en objets simples, passés au `SlopTracker` (`tracker.ts`), testé avec le double `fake-discord.ts` comme le reste du bot. Le salon d'un message est celui de son fil parent, s'il est dans un fil. Tout ce qui n'est pas dans un salon d'un slop est ignoré ; un slop archivé n'est plus suivi (ni nouveaux messages, ni rattrapage), mais son historique reste lisible. Les réactions et suppressions s'appliquent à tout message déjà connu.
+- **Rattrapage au démarrage** (`ClientReady`) : pour chaque slop actif ou brouillon, chaque salon et ses fils (actifs, et les 100 fils publics archivés les plus récents), le bot lit l'historique après le dernier message connu, par pages de 100, 5 000 messages au plus par salon, réactions comprises. Puis il relit les votes des sondages ouverts et clôt ceux qui sont finalisés. Limite : une édition, une suppression ou une réaction faite pendant l'arrêt sur un message déjà connu n'est pas rattrapée (il faudrait relire tout l'historique).
+- **Pagination de `/discussions`** : ordre chronologique `(created_at, id)`, curseur opaque (position du dernier message de la page, en base64url) plutôt qu'un id de message : il reste valable si ce message est supprimé, et départage les messages de la même milliseconde. `limit` de 1 à 200, 50 par défaut ; `since` en ISO 8601.
+- **Sondages.** Sondage Discord natif dans `votes`, `duration_hours` de 1 à 768 (24 par défaut), 2 à 10 réponses distinctes de 55 caractères au plus, question de 300 au plus. L'id du sondage est celui de son message Discord. Les votes sont suivis en direct (`messagePollVoteAdd`/`Remove`). Seuls les sondages lancés par l'API sont suivis ; un sondage posté à la main reste un message.
+- **Clôture.** Un sondage n'est clos qu'une fois le décompte **finalisé** par Discord (`resultsFinalized`), ce qui arrive un peu après l'expiration ou la fin anticipée. Trois déclencheurs, idempotents : le message de résultat que Discord poste dans le salon, l'édition du message du sondage, et un balayage toutes les 5 minutes (et au démarrage) des sondages échus ou dont la fin a été demandée. Les chiffres définitifs sont ceux de Discord ; les votants sont relus à ce moment. Le bot poste alors le résultat dans `votes`. Un sondage dont le message a été supprimé reste ouvert, sans décision (avertissement une fois).
+- **Décision.** La ou les réponses en tête gagnent. Une seule : `adopted`. Plusieurs à égalité, ou aucun vote : `no_majority`, que l'agent ne doit pas trancher seul. Pour un sondage à choix multiples, on compare les voix par réponse, comme Discord.
+- **Bot absent.** Le routeur de l'API est monté avec le reste ; `index.ts` lui branche le bot une fois démarré (`DiscussionsModule.setPollPublisher`). Sans bot (non configuré ou injoignable), lancer ou clore un sondage répond 503, la lecture fonctionne.

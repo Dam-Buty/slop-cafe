@@ -92,7 +92,7 @@ Prérequis sur `poweredge` : Docker avec le plugin Compose v2, git, un accès au
 
    En production, l'application refuse de démarrer s'il manque l'une de ces variables, et liste toutes celles qui manquent dans les logs :
 
-   - `SESSION_SECRET` (32 caractères au moins : `openssl rand -hex 32`), `DEPLOY_TOKEN` et `API_READ_TOKEN` (16 caractères au moins) ;
+   - `SESSION_SECRET` (32 caractères au moins : `openssl rand -hex 32`), `DEPLOY_TOKEN`, `API_READ_TOKEN` et `AGENT_TOKEN` (16 caractères au moins) ;
    - `DISCORD_TOKEN`, `DISCORD_APP_ID`, `DISCORD_GUILD_ID`, `DISCORD_ADMIN_ROLE_ID`, `DISCORD_CLIENT_SECRET`.
 
    Facultatives : `DISCORD_INVITE_URL`, `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL`, `LOG_LEVEL`.
