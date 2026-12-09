@@ -214,7 +214,7 @@ function communityAt(version: number) {
   db.community.exec(`CREATE TABLE schema_migrations (
     module TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, applied_at TEXT NOT NULL,
     PRIMARY KEY (module, version)) STRICT`);
-  const files = ['001_init', '002_channel_kinds'].slice(0, version);
+  const files = ['001_init', '002_channel_kinds', '003_three_channels'].slice(0, version);
   for (const [i, name] of files.entries()) {
     db.community.exec(
       readFileSync(new URL(`./migrations/${name}.community.sql`, import.meta.url), 'utf8'),
@@ -258,5 +258,47 @@ describe('migration 003_three_channels (#30)', () => {
         )
         .run(),
     ).toThrow(/CHECK/);
+  });
+});
+
+describe('migration 004_logbook (#38)', () => {
+  it('keeps the channels of existing slops and accepts logbook', async () => {
+    const db = communityAt(3);
+    db.community
+      .prepare(
+        "INSERT INTO slops (id, slug, title, premise, week) VALUES (2, 'moon', 'M', 'P', '2026-50')",
+      )
+      .run();
+    const insert = db.community.prepare(
+      'INSERT INTO slop_channels (slop_id, kind, discord_channel_id) VALUES (?, ?, ?)',
+    );
+    for (const kind of ['game-design', 'last-build', 'votes']) {
+      insert.run(1, kind, `sun-${kind}`);
+      insert.run(2, kind, `moon-${kind}`);
+    }
+    expect(() => insert.run(1, 'logbook', 'sun-logbook')).toThrow(/CHECK/);
+
+    runMigrations(db);
+    const repo = createCommunityRepo(db.community);
+    expect(await repo.listChannels('sun')).toEqual([
+      { slop_id: 1, kind: 'game-design', discord_channel_id: 'sun-game-design' },
+      { slop_id: 1, kind: 'last-build', discord_channel_id: 'sun-last-build' },
+      { slop_id: 1, kind: 'votes', discord_channel_id: 'sun-votes' },
+    ]);
+    expect(await repo.listChannels('moon')).toHaveLength(3);
+
+    await repo.setChannel('sun', 'logbook', 'sun-logbook');
+    expect((await repo.listChannels('sun')).map((c) => c.kind)).toEqual([
+      'game-design',
+      'last-build',
+      'votes',
+      'logbook',
+    ]);
+    expect(await repo.findChannel('sun-logbook')).toMatchObject({ slop: { slug: 'sun' } });
+    // Constraints survive the rebuild.
+    expect(() => insert.run(1, 'feedback', 'x')).toThrow(/CHECK/);
+    await expect(repo.setChannel('moon', 'logbook', 'sun-votes')).rejects.toThrow(/already/);
+    db.community.prepare('DELETE FROM slops WHERE id = 2').run();
+    expect(db.community.prepare('SELECT COUNT(*) FROM slop_channels').pluck().get()).toBe(4);
   });
 });

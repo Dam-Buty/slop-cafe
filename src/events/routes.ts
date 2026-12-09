@@ -25,6 +25,7 @@ import {
   isCustomEventType,
   MAX_BATCH_BYTES,
   MAX_EVENTS_PER_BATCH,
+  type SlopEvent,
 } from '../contracts/events.js';
 import type { AppEnv } from '../contracts/identity.js';
 import type { AppRouter } from '../contracts/modules.js';
@@ -40,9 +41,16 @@ export interface EventsRoutesDeps {
   stats: StrictStats;
   /** `API_READ_TOKEN`. */
   apiReadToken: string;
+  /** Called with the stored events of each batch, once appended. Must not throw nor block. */
+  onAppended?: (stored: SlopEvent[]) => void;
 }
 
-export function createEventsRouter({ events, stats, apiReadToken }: EventsRoutesDeps): AppRouter {
+export function createEventsRouter({
+  events,
+  stats,
+  apiReadToken,
+  onAppended,
+}: EventsRoutesDeps): AppRouter {
   const router = new Hono<AppEnv>();
 
   router.post(
@@ -77,7 +85,8 @@ export function createEventsRouter({ events, stats, apiReadToken }: EventsRoutes
         if (result.ok) valid.push(result.event);
         else rejected.push({ index, error: result.error });
       });
-      await events.append(valid);
+      const stored = await events.append(valid);
+      if (stored.length > 0) onAppended?.(stored);
       return c.json<EventBatchResponse>({ accepted: valid.length, rejected });
     },
   );

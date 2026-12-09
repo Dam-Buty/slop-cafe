@@ -35,7 +35,7 @@ Seuls les membres qui ont ce rôle peuvent lancer `/slop new` et `/slop archive`
 
 ### Facultatif : la catégorie modèle
 
-Par défaut, la catégorie d'un slop et ses salons prennent les permissions par défaut du serveur : tout le monde les voit et y écrit. Pour décider une fois pour toutes qui voit et qui écrit (par exemple, réserver les slops à un rôle `joueurs`), préparez une catégorie modèle : chaque `/slop new` recopie ses permissions sur la nouvelle catégorie, et ses trois salons sont synchronisés avec elle.
+Par défaut, la catégorie d'un slop et ses salons prennent les permissions par défaut du serveur : tout le monde les voit et y écrit. Pour décider une fois pour toutes qui voit et qui écrit (par exemple, réserver les slops à un rôle `joueurs`), préparez une catégorie modèle : chaque `/slop new` recopie ses permissions sur la nouvelle catégorie, et ses salons sont synchronisés avec elle, sauf `logbook` (voir plus bas).
 
 1. Clic droit dans la liste des salons > **Créer une catégorie**. Nommez-la (`modèle-slop`) et rendez-la **privée** si personne n'a besoin de la voir : elle ne sert qu'à porter des permissions, aucun salon dedans.
 2. Clic droit sur la catégorie > **Modifier la catégorie** > **Permissions** : réglez `@everyone`, les rôles et les membres comme vous voulez que soit chaque slop. Seuls les remplacements (rôles et membres) sont recopiés.
@@ -47,6 +47,7 @@ Ce qu'il faut savoir :
 - **Le modèle ne peut accorder ou refuser que des permissions que le bot a lui-même** (celles de l'étape 4) : c'est une règle de Discord pour tout bot qui pose des permissions. Si le modèle touche à une permission que le bot n'a pas (Gérer les messages, Mentionner @everyone, Gérer les permissions…), Discord refuse la création et `/slop new` répond « permissions du bot ? » sans rien laisser derrière lui. Retirez-la du modèle.
 - **Modèle introuvable** (supprimé, mauvais identifiant, ou un salon au lieu d'une catégorie) : le slop est créé quand même, avec les permissions par défaut, et les logs portent l'avertissement `Template category not found (DISCORD_TEMPLATE_CATEGORY_ID)`.
 - **Modifier le modèle ne change que les slops suivants.** Les slops existants gardent leurs permissions, à régler à la main si besoin.
+- **`logbook` est en lecture seule.** C'est le journal de bord du slop, tenu par le bot. Il part des permissions de la catégorie, puis le droit d'écrire (et d'ouvrir des fils) y est retiré à `@everyone` et à chaque rôle ou membre qui a un remplacement, donc aussi aux rôles autorisés à écrire par le modèle. Le droit de voir ne change pas : qui voit la catégorie lit le journal.
 - **L'archivage passe par-dessus.** `/slop archive` retire le droit d'écrire à `@everyone` et à chaque rôle ou membre qui a un remplacement sur la catégorie, donc aussi aux rôles autorisés par le modèle (les administrateurs du serveur écrivent partout, c'est Discord).
 
 ### Noter l'ID du serveur et un lien d'invitation
@@ -147,8 +148,8 @@ Le strict minimum, avec la raison de chacune (la même liste que celle affichée
 |---|---|
 | View Channels | voir les salons d'un slop, pour y poster et en lire les messages. |
 | Read Message History | relire les messages postés pendant que le backend était arrêté, pour que l'agent n'en rate aucun. |
-| Manage Channels | créer la catégorie et les trois salons d'un slop (`game-design`, `last-build`, `votes`), et les supprimer si la création échoue à mi-chemin. |
-| Manage Roles | poser les permissions de la catégorie et de ses salons : celles de la catégorie modèle à la création, la lecture seule à l'archivage (« Gérer les permissions » au niveau d'un salon). Le bot ne crée et ne modifie aucun rôle. |
+| Manage Channels | créer la catégorie et les quatre salons d'un slop (`game-design`, `last-build`, `votes`, `logbook`), et les supprimer si la création échoue à mi-chemin ; créer `logbook` dans la catégorie d'un slop qui n'en a pas, au démarrage. |
+| Manage Roles | poser les permissions de la catégorie et de ses salons : celles de la catégorie modèle à la création, la lecture seule de `logbook`, la lecture seule à l'archivage (« Gérer les permissions » au niveau d'un salon). Le bot ne crée et ne modifie aucun rôle. |
 | Send Messages | poster la prémisse, les annonces de builds et l'état des objectifs communautaires. |
 | Embed Links | afficher leaderboards, builds et objectifs en encadrés (embeds). |
 | Pin Messages | épingler la prémisse dans `game-design`. |
@@ -234,6 +235,7 @@ Un jeton de production n'a rien à faire sur une machine de développement : gé
 | `GITHUB_TOKEN` | jeton d'accès personnel à droits limités sur l'organisation (Administration et Contents en lecture et écriture). Facultatif : sans lui, `/slop new` ne crée pas le repo du jeu. |
 | `GITHUB_ORG` | `Slop-Cafe` par défaut. |
 | `GITHUB_TEMPLATE_REPO` | `slop-template` par défaut. |
+| `GITHUB_WEBHOOK_SECRET` | `openssl rand -hex 32`, la même valeur dans le webhook de l'organisation (étape 8). Facultatif : sans lui, `POST /api/github/webhook` répond 503 et les issues et PR n'arrivent pas dans `logbook`. |
 
 ### Un seul bot à la fois
 
@@ -270,7 +272,7 @@ Vérifiez :
 1. Les logs affichent `Discord bot connected as slop-cafe#…`, et aucune erreur `The bot is not a member of DISCORD_GUILD_ID`. Le bot passe en ligne dans Discord.
 2. `curl localhost:3000/health` renvoie `"integrations":{"discord_bot":true,"discord_oauth":true,"deepseek":true}` (`deepseek` à `false` si vous n'avez pas de clé).
 3. http://localhost:3000 affiche la page d'accueil avec le bouton « Rejoindre le Discord » ; « Se connecter avec Discord » ramène sur le site, connecté.
-4. Dans Discord, `/slop new slug:test-setup title:Test premise:Vérifier que tout marche`, avec le rôle admin : une catégorie « Slop of the week … · Test » apparaît avec trois salons (`game-design`, `last-build`, `votes`), et la prémisse est épinglée dans `game-design`. Avec `DISCORD_TEMPLATE_CATEGORY_ID`, la catégorie et ses salons ont les permissions du modèle (onglet **Permissions** de la catégorie, et « Synchronisé avec la catégorie » sur chaque salon). Sans le rôle, la commande est refusée.
+4. Dans Discord, `/slop new slug:test-setup title:Test premise:Vérifier que tout marche`, avec le rôle admin : une catégorie « Slop of the week … · Test » apparaît avec quatre salons (`game-design`, `last-build`, `votes`, `logbook`), la prémisse est épinglée dans `game-design` et `logbook` s'ouvre sur sa première ligne, en lecture seule (un membre sans rôle admin ne peut pas y écrire). Avec `DISCORD_TEMPLATE_CATEGORY_ID`, la catégorie et ses salons ont les permissions du modèle (onglet **Permissions** de la catégorie, et « Synchronisé avec la catégorie » sur chaque salon). Sans le rôle, la commande est refusée.
 5. `/slop archive slug:test-setup` : la catégorie passe en lecture seule pour `@everyone` (et pour les rôles autorisés par le modèle).
 
 Ce slop de test n'existe que dans votre base locale (`./data`) : supprimez sa catégorie et ses salons à la main dans Discord (le bot le tolère), puis arrêtez `npm run dev` avant de passer à la suite.
@@ -348,6 +350,32 @@ C'est un jeton d'accès personnel **fine-grained**, limité à l'organisation et
 
 **4. Le renouveler.** GitHub envoie un e-mail quelques jours avant l'expiration. Notez la date dans votre agenda quand même : **Regenerate token** sur la page du jeton (mêmes permissions), remplacez `GITHUB_TOKEN` sur `poweredge`, puis `./deploy.sh` (ou `docker compose up -d`) pour relire le `.env`. Un jeton expiré ne casse rien d'autre que la création des repos (erreur 401 dans les logs).
 
+### Le webhook du journal de bord (`GITHUB_WEBHOOK_SECRET`)
+
+Les issues ouvertes et les PR mergées sur les repos des jeux s'écrivent dans le salon `logbook` de leur slop. Un seul webhook, au niveau de l'organisation, couvre tous les repos, présents et à venir : rien à refaire à chaque slop.
+
+**1. Le secret.** `openssl rand -hex 32` : la valeur va dans `GITHUB_WEBHOOK_SECRET`, dans le `.env` de production sur `poweredge`, puis `./deploy.sh` (ou `docker compose up -d`) pour relire le `.env`.
+
+**2. Le webhook.** **Settings** de l'organisation > **Webhooks** > **Add webhook** :
+
+- **Payload URL** : `https://slop-cafe.lazone.at/api/github/webhook` ;
+- **Content type** : `application/json` ;
+- **Secret** : la valeur de `GITHUB_WEBHOOK_SECRET` ;
+- **SSL verification** : activée ;
+- **Which events would you like to trigger this webhook?** : **Let me select individual events**, cochez **Issues** et **Pull requests**, décochez **Pushes** ;
+- **Active** : coché, puis **Add webhook**.
+
+GitHub envoie aussitôt un `ping` : dans **Recent Deliveries**, il doit avoir reçu `204`.
+
+**3. Ce que répond le backend.** Chaque livraison est signée par GitHub (en-tête `X-Hub-Signature-256`, HMAC-SHA256 du corps avec le secret) et vérifiée avant toute chose :
+
+- `202` : une issue ouverte ou une PR mergée sur le repo enregistré d'un slop non archivé, annoncée dans son `logbook` ;
+- `204` : rien à annoncer (ping, autre événement ou action, PR fermée sans merge, repo qui n'est celui d'aucun slop, slop archivé) ;
+- `401` : signature absente ou fausse, le secret diffère entre GitHub et `poweredge` ;
+- `503` : `GITHUB_WEBHOOK_SECRET` n'est pas défini sur `poweredge`.
+
+Le repo d'une livraison est comparé à celui que `/slop new` a enregistré (`https://github.com/Slop-Cafe/<slug>` par défaut, ou l'option `repo`), sans tenir compte de la casse. Une livraison en échec se rejoue depuis **Recent Deliveries** > **Redeliver**.
+
 ## 9. Mise en ligne
 
 La suite se passe sur `poweredge` : suivez [DEPLOY.md](DEPLOY.md), section « Premier déploiement ». Vous y écrirez le `.env` de production (mêmes variables qu'à l'étape 6, avec des secrets de production, sans `NODE_ENV`, `PORT`, `PUBLIC_URL` ni `DATA_DIR`), trancherez la découverte Traefik, puis lancerez `./deploy.sh`.
@@ -383,7 +411,7 @@ Cochez ensuite la checklist ci-dessous.
 **Le bot en production**
 
 - [ ] Le bot est en ligne dans Discord.
-- [ ] `/slop new` avec le rôle admin crée la catégorie, les trois salons et épingle la prémisse dans `game-design` ; sans le rôle, la commande est refusée. Avec une catégorie modèle, la nouvelle catégorie a ses permissions et aucun avertissement `Template category not found` n'apparaît dans les logs.
+- [ ] `/slop new` avec le rôle admin crée la catégorie, les quatre salons (`logbook` en lecture seule) et épingle la prémisse dans `game-design` ; sans le rôle, la commande est refusée. Avec une catégorie modèle, la nouvelle catégorie a ses permissions et aucun avertissement `Template category not found` n'apparaît dans les logs.
 - [ ] Le bot lit les salons : un message posté dans `game-design` (et une réaction dessus) apparaît dans `/discussions`, avec son texte. Un texte vide veut dire que **Message Content Intent** n'est pas activé dans le portail (étape 2).
 
   ```sh
@@ -401,6 +429,8 @@ Cochez ensuite la checklist ci-dessous.
   curl -s -H "Authorization: Bearer $AGENT_TOKEN" https://slop-cafe.lazone.at/api/slops/<slug>/decisions
   unset AGENT_TOKEN
   ```
+
+- [ ] Le journal de bord est en place : chaque slop actif a un salon `logbook` dans sa catégorie (un slop créé avant ce salon le reçoit au démarrage du bot, avec l'historique de ses builds et de ses objectifs atteints, et la ligne `Logbook created for an existing slop` dans les logs ; un redémarrage n'en crée pas un second). Le webhook de l'organisation a reçu `204` au `ping` (étape 8), et une issue de test ouverte sur le repo d'un slop apparaît dans son `logbook`.
 
 
 **Le jeu de démo jouable en ligne**

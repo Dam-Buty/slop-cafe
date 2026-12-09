@@ -30,14 +30,31 @@ export function isoWeek(date: Date = new Date()): string {
 export type SlopStatus = 'draft' | 'active' | 'archived';
 
 /**
- * The Discord channels created for each slop, in display order (#30). The whole discussion of the
- * game happens in `game-design`, where the premise is pinned; builds and goals are announced in
- * `last-build`, where players also give their feedback; every poll goes to `votes`.
+ * The Discord channels created for each slop, in display order (#30, #38). The whole discussion of
+ * the game happens in `game-design`, where the premise is pinned; builds and goals are announced in
+ * `last-build`, where players also give their feedback; every poll goes to `votes`. `logbook` is
+ * the slop's history, written by the bot only (read-only for players): builds, achievements, issues
+ * opened and pull requests merged on the game repo.
  */
-export const CHANNEL_KINDS = ['game-design', 'last-build', 'votes'] as const;
+export const CHANNEL_KINDS = ['game-design', 'last-build', 'votes', 'logbook'] as const;
 
 /** One of the {@link CHANNEL_KINDS}. */
 export type ChannelKind = (typeof CHANNEL_KINDS)[number];
+
+/**
+ * The channels where players talk, read by the tracker (#27) and served to the agent by
+ * `GET /api/slops/:slug/discussions`. Not `logbook`: only the bot writes there, nothing to learn.
+ */
+export const DISCUSSION_CHANNEL_KINDS = [
+  'game-design',
+  'last-build',
+  'votes',
+] as const satisfies readonly ChannelKind[];
+
+/** True for a channel the tracker follows (see {@link DISCUSSION_CHANNEL_KINDS}). */
+export function isDiscussionChannel(kind: ChannelKind): boolean {
+  return (DISCUSSION_CHANNEL_KINDS as readonly ChannelKind[]).includes(kind);
+}
 
 /** A slop: one game, one week. */
 export interface Slop {

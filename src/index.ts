@@ -33,7 +33,7 @@ const logger = createLogger(config.logLevel);
 for (const warning of warnings) logger.warn(warning);
 
 const services = createServices(config, logger);
-const { app, stats, discussions } = createApp(services);
+const { app, stats, achievements, discussions } = createApp(services);
 startGitHub(services);
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
@@ -44,7 +44,7 @@ const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
 });
 
 let discord: DiscordModule | null = null;
-startDiscord(services, { stats })
+startDiscord(services, { stats, achievements })
   .then((module) => {
     discord = module;
     discussions.setPollPublisher(module.polls);

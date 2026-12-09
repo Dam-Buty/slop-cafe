@@ -42,14 +42,17 @@ import {
   COMMANDS,
   inviteUrl,
   withBotAccess,
+  withReadOnly,
 } from './commands.js';
 import { startDiscord } from './index.js';
 import {
   categoryName,
+  formatDuration,
   formatNumber,
   formatPercent,
   goalsMessage,
   LIMITS,
+  logbookMessage,
   progressBar,
 } from './messages.js';
 import { msUntilNextHour } from './schedule.js';
@@ -68,6 +71,30 @@ describe('messages', () => {
     expect(progressBar(0.999)).toBe('▰▰▰▰▰▰▰▰▰▱');
     expect(progressBar(1)).toBe('▰▰▰▰▰▰▰▰▰▰');
     expect(progressBar(0)).toBe('▱▱▱▱▱▱▱▱▱▱');
+  });
+
+  it('formats durations for humans', () => {
+    expect(formatDuration(42.4)).toBe('42 s');
+    expect(formatDuration(725)).toBe('12 min 05 s');
+    expect(formatDuration(3720)).toBe('1 h 02 min');
+    expect(formatDuration(93_600)).toBe('1 j 2 h');
+    expect(formatDuration(-5)).toBe('0 s');
+  });
+
+  it('writes logbook lines short, escaped, within limits, dated when replayed', () => {
+    const issue = {
+      number: 1,
+      title: `**${'a'.repeat(3000)}`,
+      url: 'https://github.com/Slop-Cafe/x/issues/1',
+      author: 'mallory_',
+    };
+    const content = logbookMessage({ kind: 'issue', issue }).content ?? '';
+    expect(content.length).toBeLessThan(LIMITS.content);
+    expect(content).toContain('**mallory\\_**');
+    expect(content).toContain('« \\*\\*aaa');
+    expect(content).toContain('<https://github.com/Slop-Cafe/x/issues/1>');
+    const dated = logbookMessage({ kind: 'issue', issue }, { at: '2026-12-08T10:00:00.000Z' });
+    expect(dated.content).toMatch(/ · <t:1796724000:f>$/);
   });
 
   it('keeps category names within Discord limits', () => {
@@ -141,6 +168,7 @@ describe('startDiscord', () => {
     const services = createTestServices();
     const module = await startDiscord(services, {
       stats: { leaderboard: async () => null, goals: async () => null },
+      achievements: { history: async () => [] },
     });
     await expect(module.stop()).resolves.toBeUndefined();
   });
@@ -323,6 +351,34 @@ describe('withBotAccess', () => {
       everyone,
       { id: 'bot', type: OverwriteType.Member, allow: manage | access, deny: react },
     ]);
+  });
+});
+
+describe('withReadOnly', () => {
+  const denied = PermissionsBitField.resolve(
+    Object.keys(ARCHIVE_DENIED) as (keyof typeof ARCHIVE_DENIED)[],
+  );
+
+  it('denies posting to @everyone, even without overwrites, and keeps the bot access', () => {
+    const [everyone, bot] = withReadOnly([], 'g', 'bot');
+    expect(everyone).toEqual({ id: 'g', type: OverwriteType.Role, allow: 0n, deny: denied });
+    expect(bot).toMatchObject({ id: 'bot', type: OverwriteType.Member, deny: 0n });
+    expect((bot?.allow ?? 0n) & SEND).toBe(SEND);
+  });
+
+  it('denies posting to every role or member allowed by the category, viewing untouched', () => {
+    const players = { id: 'players', type: OverwriteType.Role, allow: VIEW | SEND, deny: 0n };
+    const everyone = { id: 'g', type: OverwriteType.Role, allow: 0n, deny: VIEW };
+    const own = { id: 'bot', type: OverwriteType.Member, allow: 0n, deny: SEND };
+    const result = withReadOnly([everyone, players, own], 'g', 'bot');
+    expect(result.find((o) => o.id === 'g')).toEqual({ ...everyone, deny: VIEW | denied });
+    expect(result.find((o) => o.id === 'players')).toEqual({
+      ...players,
+      allow: VIEW,
+      deny: denied,
+    });
+    expect(result.at(-1)?.id).toBe('bot');
+    expect((result.at(-1)?.allow ?? 0n) & SEND).toBe(SEND);
   });
 });
 

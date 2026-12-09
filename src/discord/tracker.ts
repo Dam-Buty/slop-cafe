@@ -4,7 +4,7 @@
  * Independent of discord.js, like `bot.ts`: Discord is reached through the adapter only.
  *
  * - **Live**: gateway events ({@link DiscordEventHandler}). Anything outside a slop channel (or one
- *   of its threads) is ignored, and archived slops are no longer followed.
+ *   of its threads) is ignored, as is `logbook` (#38), and archived slops are no longer followed.
  * - **Catch-up** at startup: the history of each followed channel and thread after the last stored
  *   message, then the votes of the open polls.
  * - **Polls**: published through {@link PollPublisher}; closed once Discord has finalized the
@@ -13,7 +13,7 @@
  * @module
  */
 
-import type { CommunityRepo, Slop } from '../contracts/community.js';
+import { type CommunityRepo, isDiscussionChannel, type Slop } from '../contracts/community.js';
 import type { DiscussionStore, NewPoll, Poll, PollPublisher } from '../contracts/discussions.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '../contracts/errors.js';
 import type { Logger } from '../contracts/logger.js';
@@ -132,7 +132,10 @@ export class SlopTracker implements DiscordEventHandler, PollPublisher {
    */
   private async ingest(message: IncomingMessage): Promise<boolean> {
     const found = await this.community.findChannel(message.threadParentId ?? message.channelId);
-    if (!found || found.slop.status === 'archived') return false;
+    // `logbook` is written by the bot only: nothing there for the agent (#38).
+    if (!found || found.slop.status === 'archived' || !isDiscussionChannel(found.channel.kind)) {
+      return false;
+    }
     const content = message.content || (message.pollQuestion ? `📊 ${message.pollQuestion}` : '');
     await this.store.upsertMessage({
       id: message.id,
@@ -171,7 +174,10 @@ export class SlopTracker implements DiscordEventHandler, PollPublisher {
     let total = 0;
     for (const slop of slops) {
       try {
-        for (const channel of await this.community.listChannels(slop.slug)) {
+        const channels = (await this.community.listChannels(slop.slug)).filter((c) =>
+          isDiscussionChannel(c.kind),
+        );
+        for (const channel of channels) {
           total += await this.catchUpChannel(slop, channel.discord_channel_id);
           let threads: string[] = [];
           try {

@@ -44,7 +44,10 @@ beforeEach(async () => {
   setPublisher(tracker);
   const bot = createSlopBot(
     services,
-    { stats: { leaderboard: async () => null, goals: async () => null } },
+    {
+      stats: { leaderboard: async () => null, goals: async () => null },
+      achievements: { history: async () => [] },
+    },
     discord,
   );
   await bot.handle(
@@ -159,6 +162,8 @@ describe('GET /api/slops/:slug/discussions', () => {
       'channel=gameplay',
       'channel=lore',
       'channel=feedback',
+      // The bot's own history, never served as a discussion (#38).
+      'channel=logbook',
       'limit=0',
       'limit=201',
       'since=hier',

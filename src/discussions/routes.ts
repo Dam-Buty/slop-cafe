@@ -19,9 +19,9 @@ import type {
   PollResponse,
 } from '../contracts/api.js';
 import {
-  CHANNEL_KINDS,
   type ChannelKind,
   type CommunityRepo,
+  DISCUSSION_CHANNEL_KINDS,
   type Slop,
 } from '../contracts/community.js';
 import {
@@ -92,8 +92,9 @@ export function createDiscussionsRouter(deps: DiscussionsRoutesDeps): AppRouter 
       limit: q.limit ? parseInteger('limit', q.limit, 1, MAX_MESSAGE_PAGE) : DEFAULT_MESSAGE_PAGE,
     };
     if (q.channel) {
-      if (!(CHANNEL_KINDS as readonly string[]).includes(q.channel)) {
-        throw new ValidationError(`channel must be one of ${CHANNEL_KINDS.join(', ')}`);
+      // Not `logbook`: the bot's own history, not a discussion (#38).
+      if (!(DISCUSSION_CHANNEL_KINDS as readonly string[]).includes(q.channel)) {
+        throw new ValidationError(`channel must be one of ${DISCUSSION_CHANNEL_KINDS.join(', ')}`);
       }
       query.channel = q.channel as ChannelKind;
     }

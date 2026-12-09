@@ -61,6 +61,8 @@ export async function startDiscord(services: Services, deps: DiscordDeps): Promi
     }
     // Messages posted while the backend was down, then polls that ended meanwhile.
     void tracker.catchUp().then(() => tracker.sweepPolls());
+    // Slops created before #38 get their logbook, with their history.
+    void bot.ensureLogbooks();
   });
   bindMessageEvents(client, { guildId: settings.guildId, handler: tracker, logger });
   client.on(
@@ -116,6 +118,7 @@ export function createSlopBot(
     community: services.community,
     bus: services.bus,
     stats: deps.stats,
+    achievements: deps.achievements,
     adapter,
     logger: services.logger.child('discord'),
     adminRoleId: services.config.discordBot?.adminRoleId ?? '',
@@ -125,14 +128,25 @@ export function createSlopBot(
 }
 
 /**
- * Bus subscriptions (build announcement, goals at creation) and the daily goals round.
- * `stop()` unsubscribes and cancels the timer.
+ * Bus subscriptions (build announcement, goals at creation, logbook lines) and the daily goals
+ * round. `stop()` unsubscribes and cancels the timer.
  */
 export function startAutomations(services: Services, bot: SlopBot): { stop(): void } {
   const logger = services.logger.child('discord');
+  const { bus } = services;
   const unsubscribe = [
-    services.bus.on('build.deployed', (payload) => bot.announceBuild(payload)),
-    services.bus.on('slop.created', ({ slop }) => bot.announceGoals(slop.slug)),
+    bus.on('build.deployed', (payload) => bot.announceBuild(payload)),
+    bus.on('slop.created', ({ slop }) => bot.announceGoals(slop.slug)),
+    bus.on('build.deployed', ({ slop, build, play_url }) =>
+      bot.log(slop.slug, { kind: 'build', build, play_url }),
+    ),
+    bus.on('achievement.unlocked', ({ slop, achievement }) =>
+      bot.log(slop.slug, { kind: 'achievement', achievement }),
+    ),
+    bus.on('issue.opened', ({ slop, issue }) => bot.log(slop.slug, { kind: 'issue', issue })),
+    bus.on('pull_request.merged', ({ slop, pull_request }) =>
+      bot.log(slop.slug, { kind: 'pull_request', pull_request }),
+    ),
   ];
   const cancelDaily = scheduleDaily(
     DAILY_GOALS_HOUR_UTC,

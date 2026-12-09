@@ -18,11 +18,13 @@ Les erreurs suivent le format commun `{ "error": { "code", "message" } }` : `400
 
 `GET /api/slops/:slug/discussions?channel=&since=&limit=&cursor=`
 
-Les messages des trois salons du slop (`game-design` pour toute la discussion du jeu, `last-build` pour les annonces de builds et les retours de partie, `votes` pour les sondages) et de leurs fils, avec leurs réactions, **dans l'ordre chronologique**. Les messages du bot (prémisse, annonces de builds, sondages, résultats) en font partie, avec `author.bot: true`.
+Les messages des trois salons de discussion du slop (`game-design` pour toute la discussion du jeu, `last-build` pour les annonces de builds et les retours de partie, `votes` pour les sondages) et de leurs fils, avec leurs réactions, **dans l'ordre chronologique**. Les messages du bot (prémisse, annonces de builds, sondages, résultats) en font partie, avec `author.bot: true`.
+
+Le quatrième salon, `logbook`, n'y est pas : c'est le journal de bord que le bot tient seul (builds, objectifs atteints, parties terminées, issues et PR du repo), en lecture seule pour les joueurs. Rien à y apprendre sur ce que veut la communauté : il n'est ni lu ni servi.
 
 | Paramètre | Défaut | |
 |---|---|---|
-| `channel` | tous | un salon : `game-design`, `last-build` ou `votes`. Un autre nom renvoie `400`. |
+| `channel` | tous | un salon : `game-design`, `last-build` ou `votes`. Un autre nom, `logbook` compris, renvoie `400`. |
 | `since` | — | date ISO 8601 : seulement les messages créés à partir de cette date. |
 | `limit` | 50 | de 1 à 200. |
 | `cursor` | — | le `next_cursor` de la page précédente. |
@@ -152,7 +154,7 @@ Le sondage passe à `status: "closed"` quand Discord a **finalisé** le décompt
 
 ## Ce que le backend lit, et quand
 
-- **En direct** : création, édition, suppression des messages, ajout et retrait des réactions, votes. Tout ce qui n'est pas dans un salon d'un slop suivi (ou un de ses fils) est ignoré.
+- **En direct** : création, édition, suppression des messages, ajout et retrait des réactions, votes. Tout ce qui n'est pas dans un salon d'un slop suivi (ou un de ses fils) est ignoré, `logbook` aussi.
 - **Au démarrage** : le backend relit l'historique de chaque salon et fil des slops suivis, à partir du dernier message connu, pour rattraper ce qui s'est dit pendant qu'il était arrêté. Il rafraîchit aussi les votes des sondages ouverts et clôt ceux qui se sont terminés entre-temps.
 - **Toutes les 5 minutes**, les sondages ouverts dont l'échéance est passée, ou dont la fin a été demandée, sont relus dans Discord et clos si leur décompte est finalisé.
 

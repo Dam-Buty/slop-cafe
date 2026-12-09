@@ -65,17 +65,17 @@ export const BOT_PERMISSION_REASONS = [
   [
     PermissionFlagsBits.ManageChannels,
     'Manage Channels',
-    'créer la catégorie et les trois salons d’un slop (et les supprimer si la création échoue à mi-chemin)',
+    'créer la catégorie et les quatre salons d’un slop (et les supprimer si la création échoue à mi-chemin)',
   ],
   [
     PermissionFlagsBits.ManageRoles,
     'Manage Roles',
-    'recopier les permissions de la catégorie modèle et passer la catégorie en lecture seule à l’archivage (« Manage Permissions » au niveau d’un salon)',
+    'recopier les permissions de la catégorie modèle, mettre `logbook` en lecture seule et passer la catégorie en lecture seule à l’archivage (« Manage Permissions » au niveau d’un salon)',
   ],
   [
     PermissionFlagsBits.SendMessages,
     'Send Messages',
-    'prémisse, annonces de builds et d’objectifs, résultats des sondages',
+    'prémisse, annonces de builds et d’objectifs, résultats des sondages, journal de bord (`logbook`)',
   ],
   [PermissionFlagsBits.EmbedLinks, 'Embed Links', 'leaderboards, builds et objectifs en embeds'],
   [PermissionFlagsBits.PinMessages, 'Pin Messages', 'épingler la prémisse dans `game-design`'],
@@ -87,17 +87,17 @@ export const BOT_PERMISSION_REASONS = [
   [
     PermissionFlagsBits.SendMessagesInThreads,
     'Send Messages in Threads',
-    'jamais utilisée : Discord ne laisse un bot refuser une permission que s’il l’a lui-même, et l’archivage la refuse à `@everyone`',
+    'jamais utilisée : Discord ne laisse un bot refuser une permission que s’il l’a lui-même, et l’archivage et `logbook` la refusent à `@everyone`',
   ],
   [
     PermissionFlagsBits.CreatePublicThreads,
     'Create Public Threads',
-    'idem, refusée à `@everyone` à l’archivage',
+    'idem, refusée à `@everyone` à l’archivage et dans `logbook`',
   ],
   [
     PermissionFlagsBits.CreatePrivateThreads,
     'Create Private Threads',
-    'idem, refusée à `@everyone` à l’archivage',
+    'idem, refusée à `@everyone` à l’archivage et dans `logbook`',
   ],
 ] as const;
 
@@ -158,6 +158,29 @@ export function withBotAccess(overwrites: readonly RawOverwrite[], botId: string
       deny: (own?.deny ?? 0n) & ~access,
     },
   ];
+}
+
+/**
+ * The overwrites of a read-only channel (`logbook`, #38), from its category's: {@link ARCHIVE_DENIED}
+ * for `@everyone` (added if absent) and for every role or member with an overwrite (a role allowed
+ * to post by the template would otherwise keep posting: allows win over denials), the bot's access
+ * on top ({@link withBotAccess}). Viewing is untouched: players keep reading.
+ */
+export function withReadOnly(
+  overwrites: readonly RawOverwrite[],
+  everyoneId: string,
+  botId: string,
+): RawOverwrite[] {
+  const denied = PermissionsBitField.resolve(
+    Object.keys(ARCHIVE_DENIED) as (keyof typeof ARCHIVE_DENIED)[],
+  );
+  const others = overwrites.filter((o) => o.id !== botId);
+  const locked = others.map((o) => ({ ...o, allow: o.allow & ~denied, deny: o.deny | denied }));
+  if (!locked.some((o) => o.id === everyoneId)) {
+    locked.unshift({ id: everyoneId, type: OverwriteType.Role, allow: 0n, deny: denied });
+  }
+  const own = overwrites.filter((o) => o.id === botId);
+  return withBotAccess([...locked, ...own], botId);
 }
 
 /** Invite URL of the bot, with the scopes and permissions it needs. */

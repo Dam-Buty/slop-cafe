@@ -6,6 +6,7 @@
  * @module
  */
 
+import { PermissionFlagsBits } from 'discord.js';
 import {
   type DiscordAdapter,
   type DiscordEventHandler,
@@ -15,7 +16,7 @@ import {
   type OutgoingPoll,
   type PollState,
 } from './adapter.js';
-import { type RawOverwrite, withBotAccess } from './commands.js';
+import { type RawOverwrite, withBotAccess, withReadOnly } from './commands.js';
 
 export interface FakeChannel {
   id: string;
@@ -56,6 +57,8 @@ export interface FakeAuthor {
 
 /** The bot's user id in the fake guild. */
 export const FAKE_BOT_ID = '999';
+/** Default id of the fake guild, which is also the id of its `@everyone` role. */
+export const FAKE_GUILD_ID = '800000000000000000';
 const BOT_AUTHOR = { id: FAKE_BOT_ID, name: 'slop-cafe', bot: true };
 /** Every message is one second after the previous one, from this date. */
 const EPOCH = Date.UTC(2026, 11, 9, 12, 0, 0);
@@ -77,6 +80,12 @@ export class FakeDiscord implements DiscordAdapter {
   private handler: DiscordEventHandler | null = null;
   /** While false, member actions are recorded but not dispatched (the backend is down). */
   online = true;
+  /** The guild id, also the `@everyone` role id. */
+  readonly guildId: string;
+
+  constructor(options: { guildId?: string } = {}) {
+    this.guildId = options.guildId ?? FAKE_GUILD_ID;
+  }
 
   /** Dispatches gateway events to `handler` from now on. */
   connect(handler: DiscordEventHandler): void {
@@ -251,17 +260,47 @@ export class FakeDiscord implements DiscordAdapter {
     name: string;
     parentId: string;
     topic?: string;
+    readOnly?: boolean;
   }): Promise<string> {
     this.maybeFail('createTextChannel');
     // Lenient on the parent, so tests can make channels outside any slop category.
     const parent = this.channels.get(input.parentId);
+    const copied = (parent?.overwrites ?? []).map((o) => ({ ...o }));
     return this.add({
       name: input.name,
       type: 'text',
       parentId: input.parentId,
       topic: input.topic ?? null,
-      overwrites: (parent?.overwrites ?? []).map((o) => ({ ...o })),
+      overwrites: input.readOnly ? withReadOnly(copied, this.guildId, FAKE_BOT_ID) : copied,
     });
+  }
+
+  /** Channels of a category, in creation order. */
+  childrenOf(categoryId: string): FakeChannel[] {
+    return [...this.channels.values()].filter((c) => c.parentId === categoryId);
+  }
+
+  /**
+   * Whether a member with these roles may post in a text channel, per its overwrites (Discord's
+   * order: `@everyone`, then roles, denials before allows, then the member). Everyone may post by
+   * default: the fake guild has no base permissions.
+   */
+  canPost(channelId: string, member: { id: string; roleIds?: string[] }): boolean {
+    const channel = this.channels.get(channelId);
+    if (!channel) return false;
+    const SEND = PermissionFlagsBits.SendMessages;
+    let allowed = true;
+    const apply = (o: RawOverwrite | undefined) => {
+      if (!o) return;
+      if (o.deny & SEND) allowed = false;
+      if (o.allow & SEND) allowed = true;
+    };
+    apply(channel.overwrites.find((o) => o.id === this.guildId));
+    const roles = channel.overwrites.filter((o) => member.roleIds?.includes(o.id));
+    if (roles.some((o) => o.deny & SEND)) allowed = false;
+    if (roles.some((o) => o.allow & SEND)) allowed = true;
+    apply(channel.overwrites.find((o) => o.id === member.id));
+    return allowed;
   }
 
   async deleteChannel(channelId: string): Promise<void> {

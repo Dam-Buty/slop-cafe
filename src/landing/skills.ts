@@ -430,7 +430,7 @@ Les commandes ci-dessous visent ce slop ; pour un autre, remplace le slug (\`/ap
 
 ## 2. Lire les salons
 
-\`SPEC.md\` (à la racine du repo) se termine par une ligne \`Discussions lues jusqu'au : <date ISO>\`. Lis tout ce qui a été dit depuis, dans les trois salons du slop, et l'état des sondages et des décisions :
+\`SPEC.md\` (à la racine du repo) se termine par une ligne \`Discussions lues jusqu'au : <date ISO>\`. Lis tout ce qui a été dit depuis, dans les trois salons de discussion du slop (\`logbook\`, le journal du bot, n'en fait pas partie), et l'état des sondages et des décisions :
 
 \`\`\`sh
 curl -sH "Authorization: Bearer $AGENT_TOKEN" "${api}/discussions?since=<date>&limit=200"

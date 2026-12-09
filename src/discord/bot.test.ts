@@ -4,14 +4,15 @@ import type { BusEvents } from '../contracts/bus.js';
 import { CHANNEL_KINDS, isoWeek, type Slop } from '../contracts/community.js';
 import type { LogFields, Logger } from '../contracts/logger.js';
 import type { Manifest } from '../contracts/manifest.js';
-import type { Services, StatsService } from '../contracts/modules.js';
-import { createEventsModule } from '../events/index.js';
+import type { AchievementLog, Services, StatsService } from '../contracts/modules.js';
+import { type AchievementTracker, createEventsModule } from '../events/index.js';
 import { createTestConfig, createTestServices } from '../testing/index.js';
 import { MissingChannelError } from './adapter.js';
 import type { Invoker, SlopBot } from './bot.js';
 import type { RawOverwrite } from './commands.js';
 import { FAKE_BOT_ID, FakeDiscord } from './fake-discord.js';
 import { createSlopBot, startAutomations } from './index.js';
+import { formatNumber } from './messages.js';
 
 const ADMIN_ROLE = '900000000000000001';
 const ADMIN: Invoker = { userId: '1', roleIds: ['42', ADMIN_ROLE] };
@@ -62,6 +63,7 @@ function recordingLogger(lines: LogLine[]): Logger {
 
 let services: Services;
 let stats: StatsService;
+let achievements: AchievementLog;
 let discord: FakeDiscord;
 let bot: SlopBot;
 let logs: LogLine[];
@@ -80,9 +82,9 @@ beforeEach(() => {
     },
   });
   services = createTestServices({ config, logger: recordingLogger(logs) });
-  stats = createEventsModule(services).stats;
-  discord = new FakeDiscord();
-  bot = createSlopBot(services, { stats }, discord);
+  ({ stats, achievements } = createEventsModule(services));
+  discord = new FakeDiscord({ guildId: 'g' });
+  bot = createSlopBot(services, { stats, achievements }, discord);
   emitted = [];
   for (const name of ['slop.created', 'slop.archived', 'build.deployed'] as const) {
     services.bus.on(name, (payload) => {
@@ -149,7 +151,7 @@ describe('/slop new', () => {
       name: `Slop of the week ${isoWeek()} · Put Out The Sun`,
     });
     const children = [...discord.channels.values()].filter((c) => c.parentId === category?.id);
-    expect(children.map((c) => c.name)).toEqual(['game-design', 'last-build', 'votes']);
+    expect(children.map((c) => c.name)).toEqual(['game-design', 'last-build', 'votes', 'logbook']);
     expect(children.every((c) => c.type === 'text' && c.topic)).toBe(true);
 
     const recorded = await services.community.listChannels('put-out-the-sun');
@@ -259,7 +261,7 @@ describe('/slop new with a template category (DISCORD_TEMPLATE_CATEGORY_ID)', ()
     const config = { ...services.config };
     config.discordBot = { ...(config.discordBot as NonNullable<typeof config.discordBot>) };
     config.discordBot.templateCategoryId = templateCategoryId;
-    return createSlopBot({ ...services, config }, { stats }, discord);
+    return createSlopBot({ ...services, config }, { stats, achievements }, discord);
   }
 
   async function slopChannels() {
@@ -269,20 +271,22 @@ describe('/slop new with a template category (DISCORD_TEMPLATE_CATEGORY_ID)', ()
     return { category, children };
   }
 
-  it('copies the template overwrites to the category and its three channels, bot access on top', async () => {
+  it('copies the template overwrites to the category and its channels, bot access on top', async () => {
     const template = discord.addCategory('Modèle', TEMPLATE);
     bot = botWithTemplate(template);
     expect((await newSlop()).content).toContain('créé');
 
     const { category, children } = await slopChannels();
-    expect(children.map((c) => c.name)).toEqual(['game-design', 'last-build', 'votes']);
+    expect(children.map((c) => c.name)).toEqual(['game-design', 'last-build', 'votes', 'logbook']);
     const others = (category?.overwrites ?? []).filter((o) => o.id !== FAKE_BOT_ID);
     expect(others).toEqual(TEMPLATE.filter((o) => o.id !== FAKE_BOT_ID));
     const own = category?.overwrites.find((o) => o.id === FAKE_BOT_ID);
     expect(own).toMatchObject({ type: OverwriteType.Member, deny: 0n });
     expect((own?.allow ?? 0n) & (VIEW | SEND)).toBe(VIEW | SEND);
-    // Synced: every channel has exactly the category's overwrites.
-    for (const child of children) expect(child.overwrites).toEqual(category?.overwrites);
+    // Synced: every channel but the read-only logbook has exactly the category's overwrites.
+    for (const child of children.filter((c) => c.name !== 'logbook')) {
+      expect(child.overwrites).toEqual(category?.overwrites);
+    }
     // The template itself is untouched.
     expect(discord.channels.get(template)?.overwrites).toEqual(TEMPLATE);
     // The premise is still pinned, the bot can post there.
@@ -302,7 +306,7 @@ describe('/slop new with a template category (DISCORD_TEMPLATE_CATEGORY_ID)', ()
 
       const { category, children } = await slopChannels();
       expect(category?.overwrites).toEqual([]);
-      expect(children).toHaveLength(3);
+      expect(children).toHaveLength(4);
       expect(logs).toContainEqual(
         expect.objectContaining({
           level: 'warn',
@@ -323,7 +327,8 @@ describe('/slop new with a template category (DISCORD_TEMPLATE_CATEGORY_ID)', ()
   it('keeps the default permissions without a template', async () => {
     await newSlop();
     const { category, children } = await slopChannels();
-    expect([category, ...children].every((c) => c?.overwrites.length === 0)).toBe(true);
+    const synced = children.filter((c) => c.name !== 'logbook');
+    expect([category, ...synced].every((c) => c?.overwrites.length === 0)).toBe(true);
   });
 
   it('archives a templated slop read-only like any other', async () => {
@@ -452,6 +457,247 @@ describe('/leaderboard', () => {
   });
 });
 
+describe('logbook (#38)', () => {
+  const SLUG = 'put-out-the-sun';
+  const logbookLines = async (slug = SLUG) =>
+    discord.messagesIn(await channelId(slug, 'logbook')).map((m) => m.message.content ?? '');
+
+  it('is created read-only by /slop new, over the template permissions', async () => {
+    const PLAYERS = '700000000000000001';
+    const VIEW = PermissionFlagsBits.ViewChannel;
+    const SEND = PermissionFlagsBits.SendMessages;
+    const template = discord.addCategory('Modèle', [
+      { id: 'g', type: OverwriteType.Role, allow: 0n, deny: VIEW },
+      { id: PLAYERS, type: OverwriteType.Role, allow: VIEW | SEND, deny: 0n },
+    ]);
+    const config = { ...services.config };
+    config.discordBot = {
+      ...(config.discordBot as NonNullable<typeof config.discordBot>),
+      templateCategoryId: template,
+    };
+    bot = createSlopBot({ ...services, config }, { stats, achievements }, discord);
+    await newSlop();
+
+    const logbook = await channelId(SLUG, 'logbook');
+    const gameDesign = await channelId(SLUG, 'game-design');
+    const player = { id: ALICE, roleIds: [PLAYERS] };
+    expect(discord.canPost(gameDesign, player)).toBe(true);
+    expect(discord.canPost(logbook, player)).toBe(false);
+    expect(discord.canPost(logbook, { id: BOB })).toBe(false);
+    expect(discord.canPost(logbook, { id: FAKE_BOT_ID })).toBe(true);
+    // Players still see it: only posting is denied.
+    const overwrites = discord.channels.get(logbook)?.overwrites ?? [];
+    expect(overwrites.find((o) => o.id === PLAYERS)?.allow).toBe(VIEW);
+    expect(discord.channels.get(logbook)?.topic).toContain('Lecture seule');
+
+    const [opening] = await logbookLines();
+    expect(opening).toContain('Journal de bord de **Put Out The Sun**');
+  });
+
+  it('is read-only without a template too', async () => {
+    await newSlop();
+    expect(discord.canPost(await channelId(SLUG, 'logbook'), { id: BOB })).toBe(false);
+    expect(discord.canPost(await channelId(SLUG, 'votes'), { id: BOB })).toBe(true);
+  });
+
+  it('gets one line per build, achievement, issue and merged pull request', async () => {
+    const automations = startAutomations(services, bot);
+    await newSlop();
+    await settle();
+    const slop = (await services.community.getSlop(SLUG)) as Slop;
+
+    await services.bus.emit(
+      'build.deployed',
+      await deploy(SLUG, 'abcdef1234567', 'Le soleil fume.\nDétails sans intérêt.'),
+    );
+    await services.bus.emit('achievement.unlocked', {
+      slop,
+      achievement: {
+        kind: 'goal',
+        goal: MANIFEST.community_goals?.[0] as NonNullable<Manifest['community_goals']>[number],
+        value: 1200,
+        build: 'abcdef1234567',
+        unlocked_at: '2026-12-09T12:00:00.000Z',
+      },
+    });
+    await services.bus.emit('achievement.unlocked', {
+      slop,
+      achievement: {
+        kind: 'game_completed',
+        player: ALICE,
+        player_name: 'alice_*',
+        duration_s: 725,
+        build: 'abcdef1234567',
+        unlocked_at: '2026-12-09T12:00:00.000Z',
+      },
+    });
+    await services.bus.emit('achievement.unlocked', {
+      slop,
+      achievement: {
+        kind: 'game_completed',
+        player: BOB,
+        player_name: null,
+        duration_s: 42,
+        build: 'abcdef1234567',
+        unlocked_at: '2026-12-09T12:00:00.000Z',
+      },
+    });
+    const item = (kind: string, n: number) => ({
+      number: n,
+      title: `Un titre **gras** de ${kind}`,
+      url: `https://github.com/Slop-Cafe/${SLUG}/${kind}/${n}`,
+      author: 'octocat',
+    });
+    await services.bus.emit('issue.opened', { slop, issue: item('issues', 12) });
+    await services.bus.emit('pull_request.merged', { slop, pull_request: item('pull', 34) });
+
+    const [, ...lines] = await logbookLines();
+    expect(lines).toHaveLength(6);
+    expect(lines[0]).toMatch(
+      /^🚀 Build `abcdef1`.*« Le soleil fume\. ».*<https:\/\/slop\.test\/play\/put-out-the-sun\/b\/abcdef1234567\/>$/,
+    );
+    expect(lines[1]).toContain(
+      `🏆 Objectif communautaire atteint : **Litres versés** (${formatNumber(1200)} / ${formatNumber(1000)})`,
+    );
+    expect(lines[2]).toContain('🎉 **alice\\_\\*** a terminé le jeu en 12 min 05 s');
+    expect(lines[3]).toContain(`🎉 <@${BOB}> a terminé le jeu en 42 s`);
+    expect(lines[4]).toBe(
+      '📮 Issue #12 ouverte par **octocat** : « Un titre \\*\\*gras\\*\\* de issues ». Le jeu a reçu du courrier. <https://github.com/Slop-Cafe/put-out-the-sun/issues/12>',
+    );
+    expect(lines[5]).toContain('🔀 PR #34 de **octocat** mergée');
+    expect(lines[5]).toContain('<https://github.com/Slop-Cafe/put-out-the-sun/pull/34>');
+    // The build announcement in last-build is still there.
+    expect(discord.messagesIn(await channelId(SLUG, 'last-build')).length).toBeGreaterThan(0);
+    automations.stop();
+  });
+
+  describe('for a slop created before the logbook', () => {
+    /** The slop in production: a category and the three channels of #30, builds, events. */
+    async function existingSlop(slug = SLUG, status: Slop['status'] = 'active') {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-07T10:00:00.000Z'));
+      const categoryId = discord.addCategory(`Slop of the week 2026-50 · ${slug}`);
+      await services.community.createSlop({
+        slug,
+        title: 'Put Out The Sun',
+        premise: 'Cracher sur le soleil.',
+        status,
+        discord_category_id: categoryId,
+        repo_url: `https://github.com/Slop-Cafe/${slug}`,
+      });
+      for (const kind of ['game-design', 'last-build', 'votes'] as const) {
+        const id = await discord.createTextChannel({ name: kind, parentId: categoryId });
+        await services.community.setChannel(slug, kind, id);
+      }
+      vi.setSystemTime(new Date('2026-12-08T10:00:00.000Z'));
+      await deploy(slug, 'aaaaaaa', 'Premier jet.');
+      vi.setSystemTime(new Date('2026-12-09T10:00:00.000Z'));
+      await deploy(slug, 'bbbbbbb', null);
+      // The community already poured more than the goal's target.
+      await services.events.append([
+        {
+          slop: slug,
+          build: 'bbbbbbb',
+          player: ALICE,
+          type: 'x.spit',
+          ts: Date.now(),
+          payload: { liters: 1500 },
+        },
+      ]);
+      vi.setSystemTime(new Date('2026-12-10T10:00:00.000Z'));
+      vi.useRealTimers();
+      return categoryId;
+    }
+
+    it('gets it at startup, in its category, with its history; a second start changes nothing', async () => {
+      const categoryId = await existingSlop();
+
+      await bot.ensureLogbooks();
+
+      const kinds = (await services.community.listChannels(SLUG)).map((c) => c.kind);
+      expect(kinds).toEqual(['game-design', 'last-build', 'votes', 'logbook']);
+      const logbook = await channelId(SLUG, 'logbook');
+      expect(discord.channels.get(logbook)).toMatchObject({
+        name: 'logbook',
+        parentId: categoryId,
+        type: 'text',
+      });
+      expect(discord.canPost(logbook, { id: BOB })).toBe(false);
+
+      const lines = await logbookLines();
+      expect(lines).toHaveLength(4);
+      expect(lines[0]).toContain('reconstitué');
+      expect(lines[1]).toContain('Build `aaaaaaa`');
+      expect(lines[1]).toContain('« Premier jet. »');
+      expect(lines[1]).toContain(`<t:${Date.parse('2026-12-08T10:00:00.000Z') / 1000}:f>`);
+      expect(lines[2]).toContain('Build `bbbbbbb`');
+      expect(lines[2]).toContain('/play/put-out-the-sun/b/bbbbbbb/');
+      expect(lines[3]).toContain('Objectif communautaire atteint : **Litres versés**');
+
+      const channelsBefore = discord.channels.size;
+      await bot.ensureLogbooks();
+      expect(discord.channels.size).toBe(channelsBefore);
+      expect(await logbookLines()).toEqual(lines);
+    });
+
+    it('does not announce again a goal reposted with the history', async () => {
+      await existingSlop();
+      const automations = startAutomations(services, bot);
+      await bot.ensureLogbooks();
+      const before = (await logbookLines()).length;
+      // The next batch of events: the goal is already recorded, nothing new.
+      const tracker = achievements as AchievementTracker;
+      await tracker.check(
+        await services.events.append([
+          {
+            slop: SLUG,
+            build: 'bbbbbbb',
+            player: BOB,
+            type: 'x.spit',
+            ts: 0,
+            payload: { liters: 1 },
+          },
+        ]),
+      );
+      await settle();
+      expect(await logbookLines()).toHaveLength(before);
+      expect((await achievements.history(SLUG)).filter((a) => a.kind === 'goal')).toHaveLength(1);
+      automations.stop();
+    });
+
+    it('runs once at a time', async () => {
+      await existingSlop();
+      await Promise.all([bot.ensureLogbooks(), bot.ensureLogbooks()]);
+      expect([...discord.channels.values()].filter((c) => c.name === 'logbook')).toHaveLength(1);
+    });
+
+    it('leaves archived slops and slops without a category alone, and never rejects', async () => {
+      await existingSlop('archived-slop', 'archived');
+      await existingSlop('lost-slop');
+      await services.community.updateSlop('lost-slop', { discord_category_id: null });
+      await existingSlop('broken-slop');
+      discord.failOn('createTextChannel', new Error('Missing Permissions'), 0);
+
+      await expect(bot.ensureLogbooks()).resolves.toBeUndefined();
+
+      for (const slug of ['archived-slop', 'lost-slop', 'broken-slop']) {
+        const kinds = (await services.community.listChannels(slug)).map((c) => c.kind);
+        expect(kinds).not.toContain('logbook');
+      }
+      expect(logs).toContainEqual(
+        expect.objectContaining({ level: 'warn', message: expect.stringContaining('no logbook') }),
+      );
+      expect(logs).toContainEqual(
+        expect.objectContaining({
+          level: 'error',
+          message: 'Could not create the logbook of a slop',
+          fields: expect.objectContaining({ slug: 'broken-slop' }),
+        }),
+      );
+    });
+  });
+});
+
 describe('build announcement', () => {
   it('posts link, short hash and notes in last-build on build.deployed', async () => {
     const automations = startAutomations(services, bot);
@@ -557,7 +803,7 @@ describe('community goals', () => {
         slug === 'b' ? Promise.reject(new Error('boom')) : stats.goals(slug),
       ),
     };
-    const other = createSlopBot(services, { stats: failing }, discord);
+    const other = createSlopBot(services, { stats: failing, achievements }, discord);
     await other.announceAllGoals();
     expect(discord.messagesIn(await channelId('a', 'last-build'))).toHaveLength(1);
     expect(logs).toContainEqual(

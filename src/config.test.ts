@@ -109,12 +109,22 @@ describe('loadConfig', () => {
 
   it('reads the GitHub settings, with defaults and a warning without a token', () => {
     const { config, warnings } = loadConfig({});
-    expect(config.github).toEqual({ token: null, org: 'Slop-Cafe', templateRepo: 'slop-template' });
+    expect(config.github).toEqual({
+      token: null,
+      org: 'Slop-Cafe',
+      templateRepo: 'slop-template',
+      webhookSecret: null,
+    });
     expect(warnings.some((w) => w.startsWith('GITHUB_TOKEN'))).toBe(true);
+    expect(warnings.some((w) => w.startsWith('GITHUB_WEBHOOK_SECRET'))).toBe(true);
     expect(
-      loadConfig({ GITHUB_TOKEN: 'github_pat_x', GITHUB_ORG: 'Other', GITHUB_TEMPLATE_REPO: 'tpl' })
-        .config.github,
-    ).toEqual({ token: 'github_pat_x', org: 'Other', templateRepo: 'tpl' });
+      loadConfig({
+        GITHUB_TOKEN: 'github_pat_x',
+        GITHUB_ORG: 'Other',
+        GITHUB_TEMPLATE_REPO: 'tpl',
+        GITHUB_WEBHOOK_SECRET: 'whsec',
+      }).config.github,
+    ).toEqual({ token: 'github_pat_x', org: 'Other', templateRepo: 'tpl', webhookSecret: 'whsec' });
     expect(problemsOf({ GITHUB_ORG: 'not an org' })).toHaveLength(1);
   });
 });

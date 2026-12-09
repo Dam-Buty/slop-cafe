@@ -63,6 +63,11 @@ export interface GitHubConfig {
   org: string;
   /** `GITHUB_TEMPLATE_REPO`, default `slop-template`: the template repo, in `org`. */
   templateRepo: string;
+  /**
+   * `GITHUB_WEBHOOK_SECRET`: secret of the organization webhook (issues, pull requests) that feeds
+   * the `logbook` channels (#38). Null: `POST /api/github/webhook` answers 503.
+   */
+  webhookSecret: string | null;
 }
 
 /** The validated configuration. */
@@ -253,6 +258,7 @@ export function loadConfig(env: Env = process.env): LoadedConfig {
     token: get('GITHUB_TOKEN') ?? null,
     org: get('GITHUB_ORG') ?? DEFAULT_GITHUB_ORG,
     templateRepo: get('GITHUB_TEMPLATE_REPO') ?? DEFAULT_GITHUB_TEMPLATE_REPO,
+    webhookSecret: get('GITHUB_WEBHOOK_SECRET') ?? null,
   };
   for (const [name, value] of [
     ['GITHUB_ORG', github.org],
@@ -263,6 +269,11 @@ export function loadConfig(env: Env = process.env): LoadedConfig {
   }
   if (!github.token && nodeEnv !== 'test') {
     warnings.push('GITHUB_TOKEN is not set: /slop new will not create the game repository');
+  }
+  if (!github.webhookSecret && nodeEnv !== 'test') {
+    warnings.push(
+      'GITHUB_WEBHOOK_SECRET is not set: issues and pull requests will not reach the logbook channels',
+    );
   }
 
   // LOG_LEVEL

@@ -8,6 +8,51 @@
 
 import type { Build, Slop, SlopChannel } from './community.js';
 import type { CommitRecord } from './credits.js';
+import type { PlayerId } from './events.js';
+import type { CommunityGoalDefinition } from './manifest.js';
+
+/**
+ * Something worth writing in a slop's `logbook` (#38), recorded once by the events module:
+ * - `goal`: a community goal of the current build crossed its `target` (once per slop, goal id and
+ *   target: a later build raising the target can be reached again);
+ * - `game_completed`: a connected player finished the game (once per slop and player; anonymous
+ *   players are never announced).
+ */
+export type Achievement =
+  | {
+      kind: 'goal';
+      /** The goal as declared by the build that reached it. */
+      goal: CommunityGoalDefinition;
+      /** Aggregated value when the crossing was detected (`>= goal.target`). */
+      value: number;
+      /** Current build of the slop when the crossing was detected. */
+      build: string;
+      /** ISO 8601. */
+      unlocked_at: string;
+    }
+  | {
+      kind: 'game_completed';
+      /** A Discord user id. */
+      player: PlayerId;
+      /** The member's username, or null if they never logged in on the website. */
+      player_name: string | null;
+      /** In-game time it took, from the `game_completed` payload. */
+      duration_s: number;
+      /** Build the player finished. */
+      build: string;
+      /** ISO 8601. */
+      unlocked_at: string;
+    };
+
+/** An issue or a pull request of a game repository, as announced in `logbook`. */
+export interface GitHubItem {
+  number: number;
+  title: string;
+  /** `html_url`: the page on github.com. */
+  url: string;
+  /** GitHub login of the author. */
+  author: string;
+}
 
 /** Every internal event and its payload. */
 export interface BusEvents {
@@ -37,6 +82,26 @@ export interface BusEvents {
     /** Absolute URL of the build: `${PUBLIC_URL}/play/:slug/b/:hash/`. */
     play_url: string;
   };
+
+  /**
+   * An achievement was unlocked (#38): a community goal reached, or a game finished by a connected
+   * player. Emitted once per achievement.
+   * Emitted by: events (L1), after `POST /api/events`. Listened by: discord (`logbook`).
+   */
+  'achievement.unlocked': { slop: Slop; achievement: Achievement };
+
+  /**
+   * An issue was opened on the game repository of a slop (not archived) (#38).
+   * Emitted by: github (`POST /api/github/webhook`). Listened by: discord (`logbook`).
+   */
+  'issue.opened': { slop: Slop; issue: GitHubItem };
+
+  /**
+   * A pull request was merged on the game repository of a slop (not archived) (#38). Pull requests
+   * closed without merge are not emitted.
+   * Emitted by: github (`POST /api/github/webhook`). Listened by: discord (`logbook`).
+   */
+  'pull_request.merged': { slop: Slop; pull_request: GitHubItem };
 }
 
 /** Name of an internal event. */
