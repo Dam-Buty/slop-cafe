@@ -1,0 +1,5 @@
+node_modules/
+dist/
+commits.json
+build.tgz
+deploy-response.json

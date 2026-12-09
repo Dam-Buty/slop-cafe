@@ -1,0 +1,151 @@
+:root {
+  --bg: #f6efe6;
+  --fg: #2b1d14;
+  --muted: #7a6658;
+  --accent: #8a4b24;
+  --coffee: #5a3218;
+  --cup: #fffaf4;
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1d1510;
+    --fg: #f3e6d8;
+    --muted: #b29c8a;
+    --accent: #e09a5f;
+    --coffee: #a8622f;
+    --cup: #2c211a;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+h1 {
+  margin-bottom: 0.25rem;
+}
+
+.premise,
+.note {
+  color: var(--muted);
+}
+
+button {
+  font: inherit;
+  padding: 0.5rem 1rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cup {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  margin: 2rem 0;
+}
+
+.cup-visual {
+  position: relative;
+  width: 8rem;
+  height: 9rem;
+  border: 4px solid var(--fg);
+  border-top: none;
+  border-radius: 0 0 2.5rem 2.5rem;
+  background: var(--cup);
+  overflow: hidden;
+}
+
+#coffee {
+  position: absolute;
+  inset: auto 0 0;
+  height: 0;
+  background: var(--coffee);
+  transition: height 0.1s ease-out;
+}
+
+.counter {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+
+#pour {
+  font-size: 1.25rem;
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.timer {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  min-height: 1.5em;
+  margin: 0;
+}
+
+.end {
+  border-top: 2px dashed var(--muted);
+  padding-top: 1rem;
+}
+
+.credits {
+  list-style: none;
+  padding: 0;
+}
+
+.credits li {
+  margin-bottom: 0.75rem;
+}
+
+.credits p {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+
+.job-title {
+  font-style: italic;
+}
+
+.badge {
+  font-size: 0.75rem;
+  padding: 0 0.4rem;
+  border-radius: 0.25rem;
+  background: var(--accent);
+  color: var(--bg);
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-top: 2rem;
+}
+
+footer .note {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.import input {
+  display: block;
+  margin-top: 0.25rem;
+}

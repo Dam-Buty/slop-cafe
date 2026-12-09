@@ -19,3 +19,26 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  # End-to-end test: deploys the demo game (examples/demo-clicker) on the real backend, plays it to
+  # the end in Chromium, then checks events, leaderboard and credits (DeepSeek doubled).
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/demo-clicker/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix examples/demo-clicker
+      - name: Demo game checks (typecheck, unit tests)
+        working-directory: examples/demo-clicker
+        run: |
+          npm run typecheck
+          npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

@@ -1,0 +1,23 @@
+{
+  "name": "demo-clicker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Jeu de démo slop-cafe : remplir une tasse de café, une goutte par clic.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc",
+    "test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.mjs\"",
+    "commits": "node scripts/commits.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}
