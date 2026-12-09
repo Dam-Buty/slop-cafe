@@ -16,8 +16,8 @@ Le slug : lettres minuscules, chiffres et tirets, 64 caractères au plus, sans t
 
 1. Créer `Slop-Cafe/<slug>` depuis `Slop-Cafe/slop-template` (**Use this template** > **Create a new repository**), en **public**, avec le slug pour nom.
 2. Remplacer `<slug>` par le slug dans `public/slop.json` (champ `slop`). Sinon `scripts/deploy.sh` refuse l'envoi : le slug du manifeste doit être le nom du repo.
-3. Sur Discord, avec le rôle admin : `/slop new slug:<slug> title:… premise:… repo:https://github.com/Slop-Cafe/<slug>`. Le bot crée la catégorie et ses salons, et épingle la prémisse dans `game-design`. L'option `repo` est facultative : sans elle, c'est cette URL-là qui est enregistrée.
-4. Pousser sur `main` : le workflow déploie le build, et le bot l'annonce dans `playable-build`. Le jeu est jouable à `https://slop-cafe.lazone.at/play/<slug>`.
+3. Sur Discord, avec le rôle admin : `/slop new slug:<slug> title:… premise:… repo:https://github.com/Slop-Cafe/<slug>`. Le bot crée la catégorie et ses salons, et épingle la prémisse dans `gameplay`. L'option `repo` est facultative : sans elle, c'est cette URL-là qui est enregistrée.
+4. Pousser sur `main` : le workflow déploie le build, et le bot l'annonce dans `last-build`. Le jeu est jouable à `https://slop-cafe.lazone.at/play/<slug>`.
 
 L'ordre compte : le backend refuse (404) le déploiement d'un slop qu'il ne connaît pas encore, donc `/slop new` avant le premier push sur `main` qui doit déployer.
 
@@ -130,7 +130,7 @@ Règles vérifiées au déploiement : identifiants `[a-z0-9-]`, 64 caractères a
 | `GET /api/slops/<slug>/credits` | le générique. |
 | `GET /api/slops/<slug>` | le slop, ses builds et le manifeste courant. |
 
-Le bot poste aussi l'état des objectifs dans `playable-build` chaque jour à 17 h UTC, et `/leaderboard slug:<slug> [id]` affiche un classement dans Discord.
+Le bot poste aussi l'état des objectifs dans `last-build` chaque jour à 17 h UTC, et `/leaderboard slug:<slug> [id]` affiche un classement dans Discord.
 
 ## Les crédits et `commits.json`
 
@@ -191,7 +191,7 @@ Tant que rien n'est calculé, le générique est `[]` : prévoyez un message d'a
 
 | Réponse | Sens |
 |---|---|
-| 201 | déployé : c'est le nouveau build courant, annoncé dans `playable-build`. |
+| 201 | déployé : c'est le nouveau build courant, annoncé dans `last-build`. |
 | 400 | archive invalide (chemin absolu, `..`, lien…), manifeste invalide (`slop` différent du slug…), `commits.json` mal formé, hash invalide. Le message dit quoi. |
 | 401 | `DEPLOY_TOKEN` absent ou faux. |
 | 404 | slop inconnu : lancez `/slop new` d'abord. |

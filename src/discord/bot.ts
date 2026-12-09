@@ -47,7 +47,10 @@ export const OPTION_LIMITS = {
 } as const;
 
 /** Where the goals are posted, at creation and every day. */
-export const GOALS_CHANNEL: ChannelKind = 'playable-build';
+export const GOALS_CHANNEL: ChannelKind = 'last-build';
+
+/** Where the premise is posted and pinned. */
+export const PREMISE_CHANNEL: ChannelKind = 'gameplay';
 
 /** A parsed slash command. */
 export type SlashCommand =
@@ -230,7 +233,7 @@ export class SlopBot {
       channels.push(await this.community.setChannel(slug, kind, id));
     }
 
-    const premiseChannel = channelIds.get('game-design');
+    const premiseChannel = channelIds.get(PREMISE_CHANNEL);
     if (premiseChannel) await this.postPremise(slop, premiseChannel);
 
     void this.bus.emit('slop.created', { slop, channels });
@@ -378,9 +381,9 @@ export class SlopBot {
   // Automations
   // -------------------------------------------------------------------------
 
-  /** `build.deployed`: link, short hash and notes in `playable-build`. */
+  /** `build.deployed`: link, short hash and notes in `last-build`. */
   async announceBuild(payload: BusEvents['build.deployed']): Promise<void> {
-    await this.post(payload.slop.slug, 'playable-build', buildMessage(payload));
+    await this.post(payload.slop.slug, 'last-build', buildMessage(payload));
   }
 
   /**

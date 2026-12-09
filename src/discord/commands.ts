@@ -14,33 +14,75 @@ import {
 import { OPTION_LIMITS } from './bot.js';
 
 /**
- * Gateway intents. `Guilds` only, not privileged: it fills the guild and channel caches the bot
- * creates channels in, and delivers `CHANNEL_DELETE` (to forget channels deleted by hand).
- * Slash commands arrive without any intent, with the invoker's roles: no `GuildMembers`, no
- * `GuildMessages`, no `MessageContent`.
+ * Gateway intents, with their reason (the same table as docs/SETUP.md). Only `MessageContent` is
+ * privileged; it must be enabled in the Developer Portal. No `GuildMembers`: slash commands arrive
+ * with the invoker's roles, and messages with their author's name.
  */
-export const BOT_INTENTS = [GatewayIntentBits.Guilds] as const;
+export const BOT_INTENT_REASONS = [
+  [
+    GatewayIntentBits.Guilds,
+    'Guilds',
+    'cache du serveur et de ses salons, suppression d’un salon à la main',
+  ],
+  [
+    GatewayIntentBits.GuildMessages,
+    'GuildMessages',
+    'création, édition et suppression des messages des salons des slops',
+  ],
+  [
+    GatewayIntentBits.MessageContent,
+    'MessageContent',
+    'le texte de ces messages, matière première de l’agent du slop (privilégié)',
+  ],
+  [
+    GatewayIntentBits.GuildMessageReactions,
+    'GuildMessageReactions',
+    'les réactions aux messages, lues par l’agent avec les commentaires',
+  ],
+  [
+    GatewayIntentBits.GuildMessagePolls,
+    'GuildMessagePolls',
+    'les votes des sondages lancés dans `votes`',
+  ],
+] as const;
 
-/** Bot permissions requested in the invite URL, with their reason. */
+/** Gateway intents requested at login. */
+export const BOT_INTENTS = BOT_INTENT_REASONS.map(([intent]) => intent);
+
+/** Bot permissions requested in the invite URL, with their reason (the table of docs/SETUP.md). */
 export const BOT_PERMISSION_REASONS = [
-  [PermissionFlagsBits.ViewChannel, 'View Channels', 'voir les channels où il poste'],
+  [
+    PermissionFlagsBits.ViewChannel,
+    'View Channels',
+    'voir les salons d’un slop, pour y poster et en lire les messages',
+  ],
+  [
+    PermissionFlagsBits.ReadMessageHistory,
+    'Read Message History',
+    'relire les messages postés pendant que le backend était arrêté',
+  ],
   [
     PermissionFlagsBits.ManageChannels,
     'Manage Channels',
-    'créer la catégorie et les channels d’un slop (et les supprimer si la création échoue à mi-chemin)',
+    'créer la catégorie et les six salons d’un slop (et les supprimer si la création échoue à mi-chemin)',
   ],
   [
     PermissionFlagsBits.ManageRoles,
     'Manage Roles',
-    'modifier les permissions de la catégorie pour l’archiver en lecture seule (« Manage Permissions » au niveau d’un channel)',
+    'modifier les permissions de la catégorie pour l’archiver en lecture seule (« Manage Permissions » au niveau d’un salon)',
   ],
   [
     PermissionFlagsBits.SendMessages,
     'Send Messages',
-    'annonces de builds et d’objectifs, prémisse',
+    'prémisse, annonces de builds et d’objectifs, résultats des sondages',
   ],
   [PermissionFlagsBits.EmbedLinks, 'Embed Links', 'leaderboards, builds et objectifs en embeds'],
-  [PermissionFlagsBits.PinMessages, 'Pin Messages', 'épingler la prémisse dans `game-design`'],
+  [PermissionFlagsBits.PinMessages, 'Pin Messages', 'épingler la prémisse dans `gameplay`'],
+  [
+    PermissionFlagsBits.SendPolls,
+    'Send Polls',
+    'publier dans `votes` les sondages de l’agent du slop, la seule chose qu’il peut faire poster',
+  ],
   [
     PermissionFlagsBits.SendMessagesInThreads,
     'Send Messages in Threads',
@@ -112,7 +154,7 @@ const slop = new SlashCommandBuilder()
       .addStringOption((o) =>
         o
           .setName('premise')
-          .setDescription('La prémisse, épinglée dans game-design')
+          .setDescription('La prémisse, épinglée dans gameplay')
           .setRequired(true)
           .setMinLength(1)
           .setMaxLength(OPTION_LIMITS.premise),

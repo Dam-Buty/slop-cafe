@@ -79,7 +79,7 @@ Pas besoin de `GuildMembers` (Server Members) : les commandes slash arrivent ave
 
 `MessageContent` est le seul intent à activer dans le portail. Il n'exige aucune vérification de Discord tant que le bot est sur moins de 100 serveurs, ce qui est le cas d'un bot privé.
 
-**Ce que le bot garde.** Le bot enregistre en base les messages et les réactions des salons des slops, et seulement ceux-là : contenu, auteur, dates. Ces données servent à l'agent du slop, qui les lit par l'API du backend ([#27](https://github.com/Dam-Buty/slop-cafe/issues/27)). Il ne lit ni les salons généraux du serveur ni les messages privés. Dites-le aux membres, par exemple dans le salon des règles.
+**Ce que le bot garde.** Le bot enregistre en base les messages et les réactions des salons des slops, et seulement ceux-là : contenu, auteur, dates. Un message supprimé dans Discord perd son contenu en base, seule sa trace reste. Ces données servent à l'agent du slop, qui les lit par l'API du backend ([AGENT_API.md](AGENT_API.md)). Il ne lit ni les salons généraux du serveur ni les messages privés. Dites-le aux membres, par exemple dans le salon des règles.
 
 ## 3. La connexion OAuth2 du site
 
@@ -115,8 +115,6 @@ https://discord.com/oauth2/authorize?client_id=<APP_ID>&scope=bot+applications.c
 ```
 
 Choisissez le serveur slop-cafe, vérifiez les permissions listées, **Autoriser**. Le bot apparaît dans la liste des membres, hors ligne tant que le backend ne tourne pas. Discord lui crée un rôle à son nom, qui porte ces permissions : ne les retirez pas.
-
-> **En attendant #27.** Les intents, les permissions et les salons décrits ici sont ceux de [#27](https://github.com/Dam-Buty/slop-cafe/issues/27) (lecture des salons, sondages). Tant que #27 n'est pas mergée, le code demande encore l'ancien jeu (`Guilds` seul, entier `2252178039262224`) et crée les anciens salons. Utilisez quand même l'URL ci-dessus : un bot invité avec plus de permissions que le code n'en demande fonctionne.
 
 `npm run discord:register` (étape 7) affiche la même URL, calculée depuis le code ([`inviteUrl` dans `src/discord/commands.ts`](../src/discord/commands.ts)). Si les permissions changent un jour, reprenez l'URL qu'il affiche et réinvitez le bot : Discord met à jour son rôle.
 
@@ -169,7 +167,7 @@ chmod 600 .env
 
 `.env` est gitignoré et lu au démarrage (`npm run dev`, `npm start`, `npm run discord:register`) depuis le dossier courant. Toutes les variables lues par le backend sont dans [`.env.example`](../.env.example) et dans [`src/config.ts`](../src/config.ts), qui les valide : au démarrage, une erreur liste tous les problèmes d'un coup.
 
-En développement, tout est facultatif : les secrets prennent des valeurs de dev, et le bot, la connexion Discord et DeepSeek se désactivent avec un avertissement s'il leur manque une variable. En production (`NODE_ENV=production`), l'application refuse de démarrer sans `PUBLIC_URL`, les trois secrets et les cinq variables Discord.
+En développement, tout est facultatif : les secrets prennent des valeurs de dev, et le bot, la connexion Discord et DeepSeek se désactivent avec un avertissement s'il leur manque une variable. En production (`NODE_ENV=production`), l'application refuse de démarrer sans `PUBLIC_URL`, les quatre secrets et les cinq variables Discord.
 
 ### Variable par variable
 
@@ -190,6 +188,7 @@ En développement, tout est facultatif : les secrets prennent des valeurs de dev
 | `SESSION_SECRET` | `openssl rand -hex 32` | signe les cookies de session. 32 caractères au moins en production. Le changer déconnecte tout le monde. |
 | `DEPLOY_TOKEN` | `openssl rand -hex 24` | jeton que la CI des jeux envoie pour déployer un build. 16 caractères au moins. **La même valeur** va dans le secret d'organisation GitHub (étape 8). |
 | `API_READ_TOKEN` | `openssl rand -hex 24` | jeton de lecture brute des événements (`GET /api/events`), pour les agents d'analyse. 16 caractères au moins. |
+| `AGENT_TOKEN` | `openssl rand -hex 24` | jeton de l'API de l'agent du slop ([AGENT_API.md](AGENT_API.md)) : lecture des discussions, sondages, décisions. Distinct d'`API_READ_TOKEN`, puisqu'il permet de faire publier des sondages au bot. 16 caractères au moins. |
 
 Un jeton de production n'a rien à faire sur une machine de développement : générez des valeurs différentes pour le `.env` local et pour celui de `poweredge`, sauf si vous voulez déployer un jeu à la main depuis votre machine vers la production (il faut alors le `DEPLOY_TOKEN` de production, voir la checklist).
 
@@ -225,7 +224,7 @@ npm install
 npm run discord:register
 ```
 
-Le script déclare `/slop` et `/leaderboard` sur le serveur `DISCORD_GUILD_ID` (commandes de serveur, disponibles tout de suite), puis affiche l'URL d'invitation et la liste des permissions. À relancer après chaque changement de [`src/discord/commands.ts`](../src/discord/commands.ts) ; le relancer sans changement ne fait rien de mal.
+Le script déclare `/slop` et `/leaderboard` sur le serveur `DISCORD_GUILD_ID` (commandes de serveur, disponibles tout de suite), puis affiche l'URL d'invitation, la liste des permissions et celle des intents. À relancer après chaque changement de [`src/discord/commands.ts`](../src/discord/commands.ts) ; le relancer sans changement ne fait rien de mal.
 
 Les commandes sont attachées au serveur, pas au process : les enregistrer depuis votre machine vaut pour la production. Sur `poweredge`, l'équivalent est `docker compose exec slop-cafe node dist/discord/register.js` ([DEPLOY.md](DEPLOY.md), étape 6).
 
@@ -325,6 +324,24 @@ Cochez ensuite la checklist ci-dessous.
 
 - [ ] Le bot est en ligne dans Discord.
 - [ ] `/slop new` avec le rôle admin crée la catégorie, les six salons et épingle la prémisse ; sans le rôle, la commande est refusée.
+- [ ] Le bot lit les salons : un message posté dans `gameplay` (et une réaction dessus) apparaît dans `/discussions`, avec son texte. Un texte vide veut dire que **Message Content Intent** n'est pas activé dans le portail (étape 2).
+
+  ```sh
+  read -rs AGENT_TOKEN && export AGENT_TOKEN
+  curl -s -H "Authorization: Bearer $AGENT_TOKEN" "https://slop-cafe.lazone.at/api/slops/<slug>/discussions?channel=gameplay"
+  ```
+
+- [ ] Les sondages passent : un sondage lancé par l'API apparaît dans `votes` ; le clore à la main par l'API fait poster le résultat dans `votes` (au bout de quelques secondes à quelques minutes, le temps que Discord finalise le décompte), et la décision apparaît dans `/decisions`.
+
+  ```sh
+  curl -s -X POST -H "Authorization: Bearer $AGENT_TOKEN" -H 'Content-Type: application/json' \
+    -d '{"question":"Test de mise en ligne : ça marche ?","answers":["Oui","Évidemment"],"duration_hours":1}' \
+    https://slop-cafe.lazone.at/api/slops/<slug>/polls
+  curl -s -X POST -H "Authorization: Bearer $AGENT_TOKEN" https://slop-cafe.lazone.at/api/slops/<slug>/polls/<id>/end
+  curl -s -H "Authorization: Bearer $AGENT_TOKEN" https://slop-cafe.lazone.at/api/slops/<slug>/decisions
+  unset AGENT_TOKEN
+  ```
+
 
 **Le jeu de démo jouable en ligne**
 

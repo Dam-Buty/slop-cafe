@@ -5,7 +5,8 @@
  * Conventions:
  * - JSON bodies, `snake_case` keys.
  * - Errors: `ApiErrorBody` (`./errors.ts`) with the matching HTTP status.
- * - Protected routes take `Authorization: Bearer <token>` (`DEPLOY_TOKEN` or `API_READ_TOKEN`).
+ * - Protected routes take `Authorization: Bearer <token>` (`DEPLOY_TOKEN`, `API_READ_TOKEN` or
+ *   `AGENT_TOKEN`).
  * - Game event timestamps are ms since epoch; community timestamps are ISO 8601 strings.
  *
  * Owned by L0, frozen after merge.
@@ -14,6 +15,7 @@
 
 import type { Slop } from './community.js';
 import type { CreditEntry } from './credits.js';
+import type { Decision, MessagePage, NewPoll, Poll } from './discussions.js';
 import type { EventType, IncomingEvent, PlayerId, SlopEvent } from './events.js';
 import type {
   CommunityGoalDefinition,
@@ -238,6 +240,44 @@ export type MeResponse =
     };
 
 // ---------------------------------------------------------------------------
+// Agent API (#27), Bearer `AGENT_TOKEN`
+// ---------------------------------------------------------------------------
+
+/** Query of `GET /api/slops/:slug/discussions`. */
+export interface DiscussionsQuery {
+  /** A channel kind (`gameplay`, `lore`…). Default: every channel. */
+  channel?: string;
+  /** ISO 8601 timestamp: only messages created at or after it. */
+  since?: string;
+  /** 1 to 200, default 50. */
+  limit?: string;
+  /** `next_cursor` of the previous page. */
+  cursor?: string;
+}
+
+/** `GET /api/slops/:slug/discussions`: messages and reactions, chronological, paginated. */
+export type DiscussionsResponse = MessagePage;
+
+/** Body of `POST /api/slops/:slug/polls`. `duration_hours` defaults to 24, `allow_multiselect` to false. */
+export type CreatePollRequest = Pick<NewPoll, 'question' | 'answers'> &
+  Partial<Pick<NewPoll, 'duration_hours' | 'allow_multiselect'>>;
+
+/** `POST /api/slops/:slug/polls` (201) and `POST /api/slops/:slug/polls/:id/end` (200). */
+export interface PollResponse {
+  poll: Poll;
+}
+
+/** `GET /api/slops/:slug/polls`: open and closed polls, newest first. */
+export interface PollListResponse {
+  polls: Poll[];
+}
+
+/** `GET /api/slops/:slug/decisions`: newest first. */
+export interface DecisionListResponse {
+  decisions: Decision[];
+}
+
+// ---------------------------------------------------------------------------
 // Route index
 // ---------------------------------------------------------------------------
 
@@ -285,4 +325,14 @@ export interface ApiRoutes {
   'POST /auth/logout': { response: null };
   /** L6. */
   'GET /api/me': { response: MeResponse };
+  /** #27. Bearer `AGENT_TOKEN`. */
+  'GET /api/slops/:slug/discussions': { query: DiscussionsQuery; response: DiscussionsResponse };
+  /** #27. Bearer `AGENT_TOKEN`. */
+  'GET /api/slops/:slug/polls': { response: PollListResponse };
+  /** #27. Bearer `AGENT_TOKEN`. 201. 409 if the slop is archived or has no `votes` channel. */
+  'POST /api/slops/:slug/polls': { body: CreatePollRequest; response: PollResponse };
+  /** #27. Bearer `AGENT_TOKEN`. Ends the poll early; 409 if already closed. */
+  'POST /api/slops/:slug/polls/:id/end': { response: PollResponse };
+  /** #27. Bearer `AGENT_TOKEN`. */
+  'GET /api/slops/:slug/decisions': { response: DecisionListResponse };
 }

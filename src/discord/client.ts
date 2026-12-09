@@ -9,27 +9,64 @@ import {
   ChannelType,
   type ChatInputCommandInteraction,
   Client,
+  type Collection,
   DiscordAPIError,
+  Events,
   type Guild,
   type GuildBasedChannel,
   type GuildMember,
   type Interaction,
+  type Message,
   MessageFlags,
+  type MessageReaction,
+  MessageType,
+  type PartialMessage,
+  type PartialMessageReaction,
+  type PartialPollAnswer,
+  Partials,
+  type PollAnswer,
   RESTJSONErrorCodes,
   type SendableChannels,
+  type User,
 } from 'discord.js';
 import type { Logger } from '../contracts/logger.js';
-import { type DiscordAdapter, MissingChannelError, type OutgoingMessage } from './adapter.js';
+import {
+  type DiscordAdapter,
+  type DiscordEventHandler,
+  type IncomingMessage,
+  MissingChannelError,
+  type OutgoingMessage,
+  type OutgoingPoll,
+  type PollState,
+} from './adapter.js';
 import type { CommandReply, Invoker, SlashCommand, SlopBot } from './bot.js';
 import { ARCHIVE_DENIED, BOT_INTENTS } from './commands.js';
 
 /** Never ping anyone, whatever a title, a player name or build notes contain. */
 const NO_MENTIONS = { parse: [] };
 
-/** A client with the minimal intents and mentions disabled by default. */
+/**
+ * A client with the minimal intents and mentions disabled by default. The partials make discord.js
+ * emit edits, deletions, reactions and poll votes on messages it has not cached (posted before the
+ * bot started, or evicted).
+ */
 export function createClient(): Client {
-  return new Client({ intents: [...BOT_INTENTS], allowedMentions: NO_MENTIONS });
+  return new Client({
+    intents: [...BOT_INTENTS],
+    allowedMentions: NO_MENTIONS,
+    partials: [
+      Partials.Message,
+      Partials.Channel,
+      Partials.Reaction,
+      Partials.User,
+      Partials.Poll,
+      Partials.PollAnswer,
+    ],
+  });
 }
+
+/** Page size of Discord's message and member lists. */
+const DISCORD_PAGE = 100;
 
 /** Discord error codes meaning "this channel or message is gone". */
 const GONE_CODES = new Set<number | string>([
@@ -111,6 +148,101 @@ export class DiscordJsAdapter implements DiscordAdapter {
       if (botId) {
         await channel.permissionOverwrites.edit(botId, { ViewChannel: true, SendMessages: true });
       }
+    }
+  }
+
+  async sendPoll(channelId: string, poll: OutgoingPoll): Promise<string> {
+    const channel = await this.sendable(channelId);
+    try {
+      const sent = await channel.send({
+        poll: {
+          question: { text: poll.question },
+          answers: poll.answers.map((text) => ({ text })),
+          duration: poll.durationHours,
+          allowMultiselect: poll.allowMultiselect,
+        },
+        allowedMentions: NO_MENTIONS,
+      });
+      return sent.id;
+    } catch (error) {
+      if (isGone(error)) throw new MissingChannelError(channelId);
+      throw error;
+    }
+  }
+
+  async endPoll(channelId: string, messageId: string): Promise<void> {
+    const message = await this.message(channelId, messageId);
+    if (!message.poll) throw new Error(`Message ${messageId} has no poll`);
+    if (message.poll.expiresTimestamp !== null && message.poll.expiresTimestamp <= Date.now()) {
+      return; // already over: Discord refuses to end it again
+    }
+    await message.poll.end();
+  }
+
+  async fetchPoll(channelId: string, messageId: string): Promise<PollState> {
+    const message = await this.message(channelId, messageId);
+    const poll = message.poll;
+    if (!poll) throw new Error(`Message ${messageId} has no poll`);
+    const answers: PollState['answers'] = [];
+    for (const answer of poll.answers.values()) {
+      answers.push({
+        id: answer.id,
+        votes: answer.voteCount,
+        voters: answer.partial ? [] : await allVoters(answer),
+      });
+    }
+    return { finalized: poll.resultsFinalized, answers };
+  }
+
+  async fetchMessagesAfter(
+    channelId: string,
+    after: string | null,
+    limit: number,
+  ): Promise<IncomingMessage[]> {
+    const channel = await this.guildChannel(channelId);
+    if (!channel.isTextBased()) throw new MissingChannelError(channelId);
+    let page: Collection<string, Message>;
+    try {
+      page = await channel.messages.fetch({ after: after ?? '0', limit, cache: false });
+    } catch (error) {
+      if (isGone(error)) throw new MissingChannelError(channelId);
+      throw error;
+    }
+    // Discord returns the page newest first, even with `after`.
+    const messages = [...page.values()].sort((a, b) => compareSnowflakes(a.id, b.id));
+    const result: IncomingMessage[] = [];
+    for (const message of messages) {
+      const reactions: { emoji: string; users: string[] }[] = [];
+      for (const reaction of message.reactions.cache.values()) {
+        reactions.push({ emoji: reaction.emoji.toString(), users: await allReactors(reaction) });
+      }
+      result.push({ ...toIncomingMessage(message, channel), reactions });
+    }
+    return result;
+  }
+
+  async listThreads(channelId: string): Promise<string[]> {
+    const channel = await this.guildChannel(channelId);
+    if (channel.type !== ChannelType.GuildText) return [];
+    const active = await channel.threads.fetchActive(false);
+    const archived = await channel.threads.fetchArchived(
+      { type: 'public', limit: DISCORD_PAGE },
+      false,
+    );
+    return [...new Set([...active.threads.keys(), ...archived.threads.keys()])].filter(
+      (id) => (active.threads.get(id) ?? archived.threads.get(id))?.parentId === channelId,
+    );
+  }
+
+  /** A message of a text channel or thread, fetched from Discord (fresh poll results). */
+  private async message(channelId: string, messageId: string): Promise<Message> {
+    const channel = await this.guildChannel(channelId);
+    if (!channel.isTextBased()) throw new MissingChannelError(channelId);
+    try {
+      return await channel.messages.fetch({ message: messageId, force: true });
+    } catch (error) {
+      if (isGone(error)) throw new MissingChannelError(channelId);
+      throw error;
     }
   }
 
@@ -248,4 +380,160 @@ export function invokerOf(interaction: ChatInputCommandInteraction): Invoker {
       : [...(member as GuildMember).roles.cache.keys()];
   }
   return { userId: interaction.user.id, roleIds };
+}
+
+// ---------------------------------------------------------------------------
+// Gateway events
+// ---------------------------------------------------------------------------
+
+/** Compares two snowflakes numerically (they are time-ordered). */
+export function compareSnowflakes(a: string, b: string): number {
+  const x = BigInt(a);
+  const y = BigInt(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/**
+ * A discord.js message as an {@link IncomingMessage} (without reactions). `channel` is the channel
+ * it was read from, when known: a message of an uncached thread has no `channel` of its own.
+ */
+export function toIncomingMessage(
+  message: Message,
+  channel: GuildBasedChannel | null = (message.channel as GuildBasedChannel | null) ?? null,
+): IncomingMessage {
+  const reference = message.reference?.messageId ?? null;
+  return {
+    id: message.id,
+    channelId: message.channelId,
+    threadParentId: channel?.isThread() ? channel.parentId : null,
+    author: {
+      id: message.author.id,
+      name: message.member?.displayName ?? message.author.displayName,
+      bot: message.author.bot,
+    },
+    content: message.content,
+    createdAt: message.createdAt.toISOString(),
+    editedAt: message.editedAt?.toISOString() ?? null,
+    replyToId: message.type === MessageType.Reply ? reference : null,
+    attachments: [...message.attachments.values()].map((a) => a.url),
+    pollQuestion: message.poll?.question.text ?? null,
+    pollResultOf: message.type === MessageType.PollResult ? reference : null,
+  };
+}
+
+/** Every member who reacted with one emoji, page by page. */
+async function allReactors(reaction: MessageReaction): Promise<string[]> {
+  const ids: string[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page = await reaction.users.fetch({ limit: DISCORD_PAGE, after });
+    ids.push(...page.keys());
+    if (page.size < DISCORD_PAGE) return ids;
+    after = page.lastKey();
+  }
+}
+
+/** Every voter of a poll answer, page by page. */
+async function allVoters(answer: PollAnswer): Promise<string[]> {
+  const ids: string[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page = await answer.voters.fetch({ limit: DISCORD_PAGE, after });
+    ids.push(...page.keys());
+    if (page.size < DISCORD_PAGE) return ids;
+    after = page.lastKey();
+  }
+}
+
+/**
+ * Forwards the gateway events of the guild `guildId` to `handler`, as plain objects. Partial
+ * messages (not in the cache) are fetched when their content is needed.
+ */
+export function bindMessageEvents(
+  client: Client,
+  options: { guildId: string; handler: DiscordEventHandler; logger: Logger },
+): void {
+  const { guildId, handler, logger } = options;
+  const run = (name: string, task: () => Promise<void>) => {
+    task().catch((error: unknown) => logger.error(`Could not process ${name}`, { error }));
+  };
+  const full = async (message: Message | PartialMessage): Promise<Message | null> => {
+    if (!message.partial) return message;
+    try {
+      return await message.fetch();
+    } catch {
+      return null; // deleted meanwhile, or not readable
+    }
+  };
+  const reaction = (r: MessageReaction | PartialMessageReaction, user: User | { id: string }) => ({
+    messageId: r.message.id,
+    channelId: r.message.channelId,
+    emoji: r.emoji.toString(),
+    userId: user.id,
+  });
+  const vote = (answer: PollAnswer | PartialPollAnswer, userId: string) => ({
+    messageId: answer.poll.messageId,
+    channelId: answer.poll.channelId,
+    answerId: answer.id,
+    userId,
+  });
+
+  client.on(Events.MessageCreate, (message) => {
+    if (message.guildId !== guildId) return;
+    run('a new message', () => handler.messageCreated(toIncomingMessage(message)));
+  });
+  client.on(Events.MessageUpdate, (_old, updated) => {
+    if (updated.guildId !== guildId) return;
+    run('an edited message', async () => {
+      const message = await full(updated);
+      if (!message) return;
+      await handler.messageUpdated({
+        ...toIncomingMessage(message),
+        pollFinalized: message.poll?.resultsFinalized === true,
+      });
+    });
+  });
+  client.on(Events.MessageDelete, (message) => {
+    if (message.guildId !== guildId) return;
+    run('a deleted message', () =>
+      handler.messageDeleted({ id: message.id, channelId: message.channelId }),
+    );
+  });
+  client.on(Events.MessageBulkDelete, (messages, channel) => {
+    if (channel.guildId !== guildId) return;
+    run('deleted messages', async () => {
+      for (const id of messages.keys()) await handler.messageDeleted({ id, channelId: channel.id });
+    });
+  });
+  client.on(Events.MessageReactionAdd, (r, user) => {
+    if (r.message.guildId !== guildId) return;
+    run('a reaction', () => handler.reactionAdded(reaction(r, user)));
+  });
+  client.on(Events.MessageReactionRemove, (r, user) => {
+    if (r.message.guildId !== guildId) return;
+    run('a removed reaction', () => handler.reactionRemoved(reaction(r, user)));
+  });
+  client.on(Events.MessageReactionRemoveAll, (message) => {
+    if (message.guildId !== guildId) return;
+    run('cleared reactions', () =>
+      handler.reactionsCleared({ messageId: message.id, channelId: message.channelId }),
+    );
+  });
+  client.on(Events.MessageReactionRemoveEmoji, (r) => {
+    if (r.message.guildId !== guildId) return;
+    run('cleared reactions', () =>
+      handler.reactionsCleared({
+        messageId: r.message.id,
+        channelId: r.message.channelId,
+        emoji: r.emoji.toString(),
+      }),
+    );
+  });
+  // Poll votes carry no guild id in discord.js: the handler ignores polls it does not know.
+  client.on(Events.MessagePollVoteAdd, (answer, userId) => {
+    run('a poll vote', () => handler.pollVoteAdded(vote(answer, userId)));
+  });
+  client.on(Events.MessagePollVoteRemove, (answer, userId) => {
+    run('a removed poll vote', () => handler.pollVoteRemoved(vote(answer, userId)));
+  });
 }

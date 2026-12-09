@@ -13,6 +13,8 @@
  * | `src/auth/`      | `createAuthModule(services): AuthModule`               | L6  |
  * | `src/landing/`   | `createLandingModule(services, deps): LandingModule`   | L7  |
  * | `src/sdk/`       | `createSdkModule(services): SdkModule`                 | L2  |
+ * | `src/discussions/` | `createDiscussionStore(db): DiscussionStore`         | #27 |
+ * | `src/discussions/` | `createDiscussionsModule(services): DiscussionsModule` | #27 |
  * | `src/discord/`   | `startDiscord(services, deps): Promise<DiscordModule>` | L5  |
  *
  * Every router is mounted at `/` and declares its full paths (e.g. `/api/events`).
@@ -28,6 +30,7 @@ import type { GoalsResponse, LeaderboardResponse } from './api.js';
 import type { Bus } from './bus.js';
 import type { CommunityRepo } from './community.js';
 import type { ManifestEnricher } from './credits.js';
+import type { DiscussionStore, PollPublisher } from './discussions.js';
 import type { EventStore } from './events.js';
 import type { AppEnv } from './identity.js';
 import type { Logger } from './logger.js';
@@ -53,6 +56,8 @@ export interface Services {
   db: Databases;
   community: CommunityRepo;
   events: EventStore;
+  /** Messages, reactions, polls and decisions of the slop channels (#27). */
+  discussions: DiscussionStore;
 }
 
 /** A Hono router typed with the shared {@link AppEnv}. */
@@ -124,6 +129,16 @@ export interface SdkModule {
   router: AppRouter;
 }
 
+/** #27: the agent API (`/api/slops/:slug/discussions`, `/polls`, `/decisions`), Bearer `AGENT_TOKEN`. */
+export interface DiscussionsModule {
+  router: AppRouter;
+  /**
+   * Plugs the Discord bot in, once started (`src/index.ts`). Until then, or with `null` (bot
+   * disabled), creating or ending a poll answers 503; reading still works.
+   */
+  setPollPublisher(publisher: PollPublisher | null): void;
+}
+
 /** Dependencies of the Discord bot provided by other modules. */
 export interface DiscordDeps {
   stats: StatsService;
@@ -134,6 +149,8 @@ export interface DiscordDeps {
  * even if Discord is not configured or unreachable (the bot is then disabled, with a warning).
  */
 export interface DiscordModule {
+  /** Publishes the agent's polls in `votes`. Null when the bot is disabled. */
+  polls: PollPublisher | null;
   /** Disconnects the bot and clears timers. */
   stop(): Promise<void>;
 }
