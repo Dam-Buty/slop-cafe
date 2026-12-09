@@ -98,25 +98,26 @@ const Account: FC<{ member: Member | null; loginEnabled: boolean }> = ({
 const Hero: FC<{ inviteUrl: string | null }> = ({ inviteUrl }) => (
   <section class="hero">
     <h1>
-      Des jeux incrémentaux faits ensemble, <em>vite et mal</em>.
+      Chaque semaine, un jeu incrémental <em>absurde</em>, inventé ensemble.
     </h1>
     <p class="lede">
-      Chaque semaine, une prémisse absurde. On en parle sur Discord, des agents codent ce qu'on
-      décide, le jeu évolue sous nos yeux. On y joue une dizaine d'heures. Puis on l'oublie.
+      Vider un trou noir à la petite cuillère, par exemple. On en parle sur Discord, des agents
+      codent ce qu'on décide, et le jeu part dans des directions que personne n'avait prévues.
     </p>
     <ol class="steps">
       <li>
-        <strong>Lundi</strong>, une prémisse tombe. Elle est mauvaise, c'est voulu.
+        <strong>Lundi</strong>, une prémisse tombe. Plus elle est absurde, mieux c'est.
       </li>
       <li>
         <strong>Toute la semaine</strong>, vous proposez mécaniques et paliers. Votre idée devient
-        une feature, ou un bug.
+        une feature, parfois très inattendue.
       </li>
       <li>
         <strong>Le build jouable</strong> change plusieurs fois par jour. Exportez votre sauvegarde.
       </li>
       <li>
-        <strong>Dimanche</strong>, générique, leaderboard, oubli. On recommence.
+        <strong>Dimanche</strong>, générique et leaderboard. Si la prémisse a pris, elle continue de
+        vivre, voire devient un vrai jeu.
       </li>
     </ol>
     {inviteUrl ? (
@@ -208,7 +209,7 @@ const PastSlops: FC<{ past: Slop[] }> = ({ past }) => (
     </h2>
     {past.length === 0 ? (
       <p class="muted" data-testid="no-past-slop">
-        Aucun slop servi pour l'instant. Le premier sera sûrement le pire.
+        Pas encore d'archives. Le premier trou noir attend sa petite cuillère.
       </p>
     ) : (
       <ul class="past">
@@ -226,7 +227,7 @@ const PastSlops: FC<{ past: Slop[] }> = ({ past }) => (
                   Rejouer
                 </a>
               ) : (
-                <span class="muted small">Jamais servi. Pas de regrets.</span>
+                <span class="muted small">Jamais servi. La recette reste au carnet.</span>
               )}
             </li>
           );
@@ -244,9 +245,9 @@ export const LandingPage: FC<{ data: LandingPageData }> = ({ data }) => (
       <meta name="color-scheme" content="dark light" />
       <meta
         name="description"
-        content="Une communauté Discord qui fabrique ses propres jeux incrémentaux, y joue, puis les oublie."
+        content="Une communauté Discord qui invente chaque semaine un jeu incrémental à partir d'une prémisse ridicule, le construit ensemble et y joue."
       />
-      <title>slop-cafe · des jeux faits vite et mal</title>
+      <title>slop-cafe · des jeux incrémentaux absurdes, inventés ensemble</title>
       <link rel="icon" href={FAVICON} />
       <style dangerouslySetInnerHTML={{ __html: STYLES }} />
     </head>
@@ -258,7 +259,9 @@ export const LandingPage: FC<{ data: LandingPageData }> = ({ data }) => (
         <PastSlops past={data.past} />
       </main>
       <footer>
-        <p class="muted small">Aucun jeu n'a été maltraité. Enfin, si, mais collectivement.</p>
+        <p class="muted small">
+          Aucun trou noir n'a été vidé pendant la fabrication de ce site. Pour l'instant.
+        </p>
       </footer>
     </body>
   </html>

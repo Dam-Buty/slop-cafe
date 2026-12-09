@@ -23,10 +23,10 @@ const ALICE: Member = {
 };
 
 const LITERS_GOAL: GoalProgress = {
-  id: 'total-liters',
-  title: 'Litres versés par la commu',
-  event: 'x.sun_extinguished',
-  field: 'liters',
+  id: 'total-spoonfuls',
+  title: 'Cuillerées vidées par la commu',
+  event: 'x.spoonful',
+  field: 'spoonfuls',
   aggregate: 'sum',
   target: 1e12,
   value: 2.5e11,
@@ -95,7 +95,18 @@ describe('GET / without any slop', () => {
     expect(res.headers.get('content-type')).toMatch(/^text\/html/);
     expect(await res.text()).toMatch(/^<!doctype html>/);
     expect(doc.documentElement.getAttribute('lang')).toBe('fr');
-    expect(doc.querySelector('h1')?.textContent).toContain('vite et mal');
+    expect(text(doc.querySelector('h1'))).toContain('jeu incrémental absurde, inventé ensemble');
+    expect(doc.title).toContain('inventés ensemble');
+    expect(doc.querySelector('meta[name="description"]')?.getAttribute('content')).toContain(
+      'prémisse ridicule',
+    );
+    expect(text(doc.body)).toContain('voire devient un vrai jeu');
+    expect(text(doc.querySelector('[data-testid="no-past-slop"]'))).toContain('petite cuillère');
+    // Issue #24: no self-deprecation, no "then we forget it".
+    const all = `${doc.title} ${doc.querySelector('meta[name="description"]')?.getAttribute('content')} ${text(doc.body)}`;
+    for (const phrase of ['vite et mal', 'le pire', 'oubli', "l'oublie"]) {
+      expect(all).not.toContain(phrase);
+    }
     expect(doc.querySelector('[data-testid="invite"]')?.getAttribute('href')).toBe(INVITE);
     expect(doc.querySelector('[data-testid="no-active-slop"]')).not.toBeNull();
     expect(doc.querySelector('[data-testid="no-past-slop"]')).not.toBeNull();
@@ -128,20 +139,20 @@ describe('GET / without any slop', () => {
 describe('GET / with an active slop', () => {
   it('features it with its premise, play link and community goals', async () => {
     await addSlop({
-      slug: 'put-out-the-sun',
-      title: 'Éteindre le soleil',
-      premise: 'éteindre le soleil en commençant par cracher dessus',
+      slug: 'empty-a-black-hole',
+      title: 'Vider un trou noir',
+      premise: 'vider un trou noir à la petite cuillère',
       week: '2026-50',
       status: 'active',
       build: 'abc1234',
     });
     ctx.stats = fakeStats({
-      'put-out-the-sun': [
+      'empty-a-black-hole': [
         LITERS_GOAL,
         {
           ...LITERS_GOAL,
           id: 'done',
-          title: 'Premier crachat',
+          title: 'Première cuillerée',
           value: 3,
           target: 1,
           progress: 1,
@@ -152,18 +163,16 @@ describe('GET / with an active slop', () => {
 
     const { doc } = await render();
     const card = doc.querySelector('[data-testid="active-slop"]');
-    expect(card?.getAttribute('data-slug')).toBe('put-out-the-sun');
-    expect(text(card?.querySelector('h2'))).toBe('Éteindre le soleil');
+    expect(card?.getAttribute('data-slug')).toBe('empty-a-black-hole');
+    expect(text(card?.querySelector('h2'))).toBe('Vider un trou noir');
     expect(text(card)).toContain('semaine 50 de 2026');
-    expect(text(card?.querySelector('.premise'))).toBe(
-      'éteindre le soleil en commençant par cracher dessus',
-    );
-    expect(card?.querySelector('a.button')?.getAttribute('href')).toBe('/play/put-out-the-sun');
+    expect(text(card?.querySelector('.premise'))).toBe('vider un trou noir à la petite cuillère');
+    expect(card?.querySelector('a.button')?.getAttribute('href')).toBe('/play/empty-a-black-hole');
     expect(doc.querySelector('[data-testid="no-active-slop"]')).toBeNull();
 
     const goals = card?.querySelectorAll('.goal') ?? [];
     expect(goals).toHaveLength(2);
-    expect(text(goals[0])).toContain('Litres versés par la commu');
+    expect(text(goals[0])).toContain('Cuillerées vidées par la commu');
     expect(text(goals[0])).toContain(
       `${formatNumber(2.5e11)} / ${formatNumber(1e12)}`.replace(/\s+/g, ' '),
     );
