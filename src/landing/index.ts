@@ -15,6 +15,13 @@ import type { Slop } from '../contracts/community.js';
 import { ANONYMOUS_VIEWER, type AppEnv } from '../contracts/identity.js';
 import type { LandingDeps, LandingModule, Services } from '../contracts/modules.js';
 import { type FeaturedSlop, type LandingPageData, renderLandingPage } from './page.js';
+import {
+  renderSlopIndex,
+  renderSpecSkill,
+  renderWorkSkill,
+  type SkillSlop,
+  slopRepo,
+} from './skills.js';
 
 export { formatNumber, type LandingPageData, renderLandingPage } from './page.js';
 
@@ -64,6 +71,41 @@ export function createLandingModule(services: Services, deps: LandingDeps): Land
     c.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
     c.header('X-Content-Type-Options', 'nosniff');
     return c.html(await renderLandingPage(data));
+  });
+
+  /** Skill pages for agents (`skills.ts`). Public, generated from the current slops. */
+  async function skillSlops(): Promise<{ active: SkillSlop[]; past: SkillSlop[] }> {
+    const [active, past] = await Promise.all([
+      community.listSlops({ status: 'active' }),
+      community.listSlops({ status: 'archived' }),
+    ]);
+    return { active: active.map(slopRepo), past: past.map(slopRepo) };
+  }
+
+  function markdown(body: string): Response {
+    return new Response(body, {
+      headers: {
+        'Content-Type': 'text/markdown; charset=utf-8',
+        // The slop of the moment changes during the week: short cache only.
+        'Cache-Control': 'public, max-age=60',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
+
+  router.get('/slop.md', async () => {
+    const { active } = await skillSlops();
+    return markdown(renderWorkSkill(config.publicUrl, active));
+  });
+
+  router.get('/slops.md', async () => {
+    const { active, past } = await skillSlops();
+    return markdown(renderSlopIndex(config.publicUrl, active, past));
+  });
+
+  router.get('/spec.md', async () => {
+    const { active } = await skillSlops();
+    return markdown(renderSpecSkill(config.publicUrl, active));
   });
 
   return { router };
