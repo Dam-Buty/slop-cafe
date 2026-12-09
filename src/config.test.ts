@@ -46,6 +46,7 @@ describe('loadConfig', () => {
       appId: '123',
       guildId: '456',
       adminRoleId: '789',
+      templateCategoryId: null,
     });
     expect(config.discordOAuth?.redirectUri).toBe(
       'https://slop-cafe.lazone.at/auth/discord/callback',
@@ -86,5 +87,34 @@ describe('loadConfig', () => {
     const { config } = loadConfig({ DISCORD_APP_ID: '1', DISCORD_CLIENT_SECRET: 's' });
     expect(config.discordOAuth).not.toBeNull();
     expect(config.discordBot).toBeNull();
+  });
+
+  it('reads the template category of the Discord bot, and rejects one that is not an id', () => {
+    const bot = {
+      DISCORD_TOKEN: 't',
+      DISCORD_APP_ID: '1',
+      DISCORD_GUILD_ID: '2',
+      DISCORD_ADMIN_ROLE_ID: '3',
+    };
+    expect(loadConfig(bot).config.discordBot?.templateCategoryId).toBeNull();
+    const id = '1316000000000000099';
+    expect(
+      loadConfig({ ...bot, DISCORD_TEMPLATE_CATEGORY_ID: id }).config.discordBot
+        ?.templateCategoryId,
+    ).toBe(id);
+    expect(problemsOf({ DISCORD_TEMPLATE_CATEGORY_ID: 'général' })).toEqual([
+      'DISCORD_TEMPLATE_CATEGORY_ID: must be a Discord id, digits only (got "général")',
+    ]);
+  });
+
+  it('reads the GitHub settings, with defaults and a warning without a token', () => {
+    const { config, warnings } = loadConfig({});
+    expect(config.github).toEqual({ token: null, org: 'Slop-Cafe', templateRepo: 'slop-template' });
+    expect(warnings.some((w) => w.startsWith('GITHUB_TOKEN'))).toBe(true);
+    expect(
+      loadConfig({ GITHUB_TOKEN: 'github_pat_x', GITHUB_ORG: 'Other', GITHUB_TEMPLATE_REPO: 'tpl' })
+        .config.github,
+    ).toEqual({ token: 'github_pat_x', org: 'Other', templateRepo: 'tpl' });
+    expect(problemsOf({ GITHUB_ORG: 'not an org' })).toHaveLength(1);
   });
 });

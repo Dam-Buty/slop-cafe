@@ -69,7 +69,13 @@ beforeEach(() => {
   logs = [];
   const config = createTestConfig({
     publicUrl: 'https://slop.test',
-    discordBot: { token: 't', appId: 'a', guildId: 'g', adminRoleId: ADMIN_ROLE },
+    discordBot: {
+      token: 't',
+      appId: 'a',
+      guildId: 'g',
+      adminRoleId: ADMIN_ROLE,
+      templateCategoryId: null,
+    },
   });
   services = createTestServices({ config, logger: recordingLogger(logs) });
   stats = createEventsModule(services).stats;

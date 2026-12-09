@@ -30,7 +30,13 @@ let now: Date;
 beforeEach(async () => {
   const config = createTestConfig({
     publicUrl: 'https://slop.test',
-    discordBot: { token: 't', appId: 'a', guildId: 'g1', adminRoleId: ADMIN_ROLE },
+    discordBot: {
+      token: 't',
+      appId: 'a',
+      guildId: 'g1',
+      adminRoleId: ADMIN_ROLE,
+      templateCategoryId: null,
+    },
   });
   services = createTestServices({ config });
   discord = new FakeDiscord();

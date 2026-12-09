@@ -202,6 +202,7 @@ Un jeton de production n'a rien à faire sur une machine de développement : gé
 | `DISCORD_ADMIN_ROLE_ID` | **Paramètres du serveur** > **Rôles** > **…** > **Copier l'identifiant du rôle** (étape 1). |
 | `DISCORD_CLIENT_SECRET` | portail développeur > **OAuth2** > **Client Secret** > **Reset Secret** (étape 3). |
 | `DISCORD_INVITE_URL` | le lien `https://discord.gg/…` sans expiration (étape 1). Facultatif : sans lui, la page d'accueil n'a pas de bouton « Rejoindre le Discord ». |
+| `DISCORD_TEMPLATE_CATEGORY_ID` | clic droit sur la catégorie modèle > **Copier l'identifiant du salon**. Ses permissions sont recopiées sur la catégorie de chaque nouveau slop. Facultatif : sans elle, les permissions par défaut du serveur s'appliquent. |
 
 **DeepSeek.**
 
@@ -209,6 +210,14 @@ Un jeton de production n'a rien à faire sur une machine de développement : gé
 |---|---|
 | `DEEPSEEK_API_KEY` | platform.deepseek.com > **API keys** (étape 5). Facultatif. |
 | `DEEPSEEK_MODEL` | `deepseek-flash` par défaut. |
+
+**GitHub.**
+
+| Variable | Où la trouver |
+|---|---|
+| `GITHUB_TOKEN` | jeton d'accès personnel à droits limités sur l'organisation (Administration et Contents en lecture et écriture). Facultatif : sans lui, `/slop new` ne crée pas le repo du jeu. |
+| `GITHUB_ORG` | `Slop-Cafe` par défaut. |
+| `GITHUB_TEMPLATE_REPO` | `slop-template` par défaut. |
 
 ### Un seul bot à la fois
 

@@ -27,6 +27,11 @@ export interface DiscordBotConfig {
   guildId: string;
   /** `DISCORD_ADMIN_ROLE_ID`: role allowed to run admin slash commands. */
   adminRoleId: string;
+  /**
+   * `DISCORD_TEMPLATE_CATEGORY_ID`: a category whose permission overwrites are copied onto each
+   * new slop category. Null: new categories get the server's default permissions.
+   */
+  templateCategoryId: string | null;
 }
 
 /** Discord OAuth2 settings (website login). Null when login is disabled. */
@@ -45,6 +50,19 @@ export interface DeepSeekConfig {
   apiKey: string | null;
   /** `DEEPSEEK_MODEL`, default `deepseek-flash`. */
   model: string;
+}
+
+/** GitHub settings: `/slop new` creates the game repo from the template. */
+export interface GitHubConfig {
+  /**
+   * `GITHUB_TOKEN`: fine-grained personal access token on the org (Administration and Contents:
+   * read and write). Null: repos are not created, `/slop new` only records their URL.
+   */
+  token: string | null;
+  /** `GITHUB_ORG`, default `Slop-Cafe`: where game repos are created. */
+  org: string;
+  /** `GITHUB_TEMPLATE_REPO`, default `slop-template`: the template repo, in `org`. */
+  templateRepo: string;
 }
 
 /** The validated configuration. */
@@ -73,6 +91,7 @@ export interface Config {
   discordBot: DiscordBotConfig | null;
   discordOAuth: DiscordOAuthConfig | null;
   deepseek: DeepSeekConfig;
+  github: GitHubConfig;
   /** `LOG_LEVEL`, default `info` (`warn` in test). */
   logLevel: LogLevel;
 }
@@ -92,6 +111,13 @@ export class ConfigError extends Error {
 }
 
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
+export const DEFAULT_GITHUB_ORG = 'Slop-Cafe';
+export const DEFAULT_GITHUB_TEMPLATE_REPO = 'slop-template';
+
+/** A Discord id (snowflake). */
+const SNOWFLAKE = /^\d{17,20}$/;
+/** A GitHub owner or repository name. */
+const GITHUB_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 const NODE_ENVS: readonly NodeEnv[] = ['development', 'production', 'test'];
 const LOG_LEVELS: readonly LogLevel[] = ['debug', 'info', 'warn', 'error'];
@@ -194,8 +220,15 @@ export function loadConfig(env: Env = process.env): LoadedConfig {
       appId: v.DISCORD_APP_ID as string,
       guildId: v.DISCORD_GUILD_ID as string,
       adminRoleId: v.DISCORD_ADMIN_ROLE_ID as string,
+      templateCategoryId: get('DISCORD_TEMPLATE_CATEGORY_ID') ?? null,
     }),
   );
+  const templateCategoryId = get('DISCORD_TEMPLATE_CATEGORY_ID');
+  if (templateCategoryId && !SNOWFLAKE.test(templateCategoryId)) {
+    problems.push(
+      `DISCORD_TEMPLATE_CATEGORY_ID: must be a Discord id, digits only (got "${templateCategoryId}")`,
+    );
+  }
   const discordOAuth = optionalGroup(
     'Discord login',
     ['DISCORD_APP_ID', 'DISCORD_CLIENT_SECRET'],
@@ -213,6 +246,23 @@ export function loadConfig(env: Env = process.env): LoadedConfig {
   };
   if (!deepseek.apiKey && nodeEnv !== 'test') {
     warnings.push('DEEPSEEK_API_KEY is not set: credits will use the fallback job title');
+  }
+
+  // GitHub
+  const github: GitHubConfig = {
+    token: get('GITHUB_TOKEN') ?? null,
+    org: get('GITHUB_ORG') ?? DEFAULT_GITHUB_ORG,
+    templateRepo: get('GITHUB_TEMPLATE_REPO') ?? DEFAULT_GITHUB_TEMPLATE_REPO,
+  };
+  for (const [name, value] of [
+    ['GITHUB_ORG', github.org],
+    ['GITHUB_TEMPLATE_REPO', github.templateRepo],
+  ] as const) {
+    if (!GITHUB_NAME.test(value))
+      problems.push(`${name}: not a valid GitHub name (got "${value}")`);
+  }
+  if (!github.token && nodeEnv !== 'test') {
+    warnings.push('GITHUB_TOKEN is not set: /slop new will not create the game repository');
   }
 
   // LOG_LEVEL
@@ -237,6 +287,7 @@ export function loadConfig(env: Env = process.env): LoadedConfig {
       discordBot,
       discordOAuth,
       deepseek,
+      github,
       logLevel: logLevel as LogLevel,
     },
     warnings,

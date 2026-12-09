@@ -26,7 +26,13 @@ let tracker: ReturnType<typeof createSlopTracker>;
 beforeEach(async () => {
   const config = createTestConfig({
     agentToken: TOKEN,
-    discordBot: { token: 't', appId: 'a', guildId: 'g1', adminRoleId: ADMIN_ROLE },
+    discordBot: {
+      token: 't',
+      appId: 'a',
+      guildId: 'g1',
+      adminRoleId: ADMIN_ROLE,
+      templateCategoryId: null,
+    },
   });
   const created = createTestApp({ config });
   app = created.app;
