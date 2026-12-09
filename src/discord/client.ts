@@ -46,6 +46,7 @@ import {
   BOT_INTENTS,
   type RawOverwrite,
   withBotAccess,
+  withReadOnly,
 } from './commands.js';
 
 /** Never ping anyone, whatever a title, a player name or build notes contain. */
@@ -126,17 +127,24 @@ export class DiscordJsAdapter implements DiscordAdapter {
     name: string;
     parentId: string;
     topic?: string;
+    readOnly?: boolean;
   }): Promise<string> {
     const guild = await this.guild();
     // The API does not document what a channel created under a parent without overwrites gets, so
     // the parent's are passed explicitly: identical overwrites are what makes a channel "synced".
     const parent = await this.guildChannel(input.parentId);
+    let permissionOverwrites = overwritesOf(parent);
+    const botId = this.client.user?.id;
+    if (input.readOnly && botId) {
+      // The guild id doubles as the `@everyone` role id.
+      permissionOverwrites = withReadOnly(permissionOverwrites, guild.roles.everyone.id, botId);
+    }
     const channel = await guild.channels.create({
       name: input.name,
       type: ChannelType.GuildText,
       parent: input.parentId,
       topic: input.topic,
-      permissionOverwrites: overwritesOf(parent),
+      permissionOverwrites,
     });
     return channel.id;
   }

@@ -41,7 +41,7 @@ beforeEach(async () => {
   services = createTestServices({ config });
   discord = new FakeDiscord();
   const stats = { leaderboard: async () => null, goals: async () => null };
-  bot = createSlopBot(services, { stats }, discord);
+  bot = createSlopBot(services, { stats, achievements: { history: async () => [] } }, discord);
   now = new Date('2026-12-09T12:00:00.000Z');
   tracker = createSlopTracker(services, discord, { now: () => now });
   discord.connect(tracker);
@@ -79,13 +79,14 @@ async function userMessages(slug = SLUG): Promise<DiscussionMessage[]> {
 }
 
 describe('slop channels', () => {
-  it('creates the three channels of #30, premise pinned in game-design', async () => {
+  it('creates the channels of #30 and #38, premise pinned in game-design', async () => {
     expect((await services.community.listChannels(SLUG)).map((c) => c.kind)).toEqual([
       'game-design',
       'last-build',
       'votes',
+      'logbook',
     ]);
-    expect(CHANNEL_KINDS).toHaveLength(3);
+    expect(CHANNEL_KINDS).toHaveLength(4);
     const [premise] = discord.messagesIn(await channelId('game-design'));
     expect(premise?.pinned).toBe(true);
     // The bot's own premise is part of the discussion too.
@@ -94,6 +95,20 @@ describe('slop channels', () => {
       author: { bot: true },
       content: expect.stringContaining('petite cuillère'),
     });
+  });
+});
+
+describe('logbook (#38)', () => {
+  it('is never read: neither live nor at catch-up', async () => {
+    const logbook = await channelId('logbook');
+    // The bot's opening line went through the gateway too.
+    expect(discord.messagesIn(logbook)).toHaveLength(1);
+    await discord.post(logbook, { id: '1' }, 'un admin écrit quand même');
+    discord.online = false;
+    await discord.post(logbook, { id: '1' }, 'pendant la sieste du backend');
+    discord.online = true;
+    await tracker.catchUp();
+    expect((await messages()).some((m) => (m.channel as string) === 'logbook')).toBe(false);
   });
 });
 

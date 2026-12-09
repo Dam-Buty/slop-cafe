@@ -16,11 +16,18 @@ import type { HealthResponse } from './contracts/api.js';
 import { type ApiErrorBody, AppError } from './contracts/errors.js';
 import type { AppEnv } from './contracts/identity.js';
 import type { Logger } from './contracts/logger.js';
-import type { Databases, DiscussionsModule, Services, StatsService } from './contracts/modules.js';
+import type {
+  AchievementLog,
+  Databases,
+  DiscussionsModule,
+  Services,
+  StatsService,
+} from './contracts/modules.js';
 import { createCreditsModule } from './credits/index.js';
 import { openDatabases, runMigrations } from './db.js';
 import { createDiscussionStore, createDiscussionsModule } from './discussions/index.js';
 import { createEventStore, createEventsModule } from './events/index.js';
+import { createGitHubModule } from './github/index.js';
 import { createHostingModule } from './hosting/index.js';
 import { createLandingModule } from './landing/index.js';
 import { createSdkModule } from './sdk/index.js';
@@ -47,12 +54,13 @@ export function createServices(
 }
 
 /**
- * The HTTP app, plus services other entry points need: the Discord bot uses `stats`, and plugs
- * itself into `discussions` to publish the agent's polls.
+ * The HTTP app, plus services other entry points need: the Discord bot uses `stats` and
+ * `achievements`, and plugs itself into `discussions` to publish the agent's polls.
  */
 export interface CreatedApp {
   app: Hono<AppEnv>;
   stats: StatsService;
+  achievements: AchievementLog;
   discussions: DiscussionsModule;
 }
 
@@ -83,6 +91,7 @@ export function createApp(services: Services): CreatedApp {
   const landing = createLandingModule(services, { stats: events.stats });
   const sdk = createSdkModule(services);
   const discussions = createDiscussionsModule(services);
+  const github = createGitHubModule(services);
 
   for (const router of [
     auth.router,
@@ -91,6 +100,7 @@ export function createApp(services: Services): CreatedApp {
     hosting.router,
     sdk.router,
     discussions.router,
+    github.router,
     landing.router,
   ]) {
     app.route('/', router);
@@ -115,5 +125,5 @@ export function createApp(services: Services): CreatedApp {
     );
   });
 
-  return { app, stats: events.stats, discussions };
+  return { app, stats: events.stats, achievements: events.achievements, discussions };
 }

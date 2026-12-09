@@ -20,7 +20,7 @@ import {
 } from '../contracts/community.js';
 import { ConflictError } from '../contracts/errors.js';
 import type { Logger } from '../contracts/logger.js';
-import type { StatsService } from '../contracts/modules.js';
+import type { AchievementLog, StatsService } from '../contracts/modules.js';
 import {
   type DiscordAdapter,
   type Embed,
@@ -33,7 +33,11 @@ import {
   categoryName,
   defaultRepoUrl,
   goalsMessage,
+  type LogbookEntry,
   leaderboardEmbed,
+  logbookCatchUpMessage,
+  logbookMessage,
+  logbookOpenedMessage,
   premiseMessage,
 } from './messages.js';
 
@@ -51,6 +55,9 @@ export const GOALS_CHANNEL: ChannelKind = 'last-build';
 
 /** Where the premise is posted and pinned. */
 export const PREMISE_CHANNEL: ChannelKind = 'game-design';
+
+/** The slop's history, written by the bot only (#38). */
+export const LOGBOOK_CHANNEL: ChannelKind = 'logbook';
 
 /** A parsed slash command. */
 export type SlashCommand =
@@ -90,6 +97,8 @@ export interface SlopBotOptions {
   community: CommunityRepo;
   bus: Bus;
   stats: StatsService;
+  /** Past achievements, reposted in a `logbook` created for an existing slop. */
+  achievements: AchievementLog;
   adapter: DiscordAdapter;
   logger: Logger;
   /** `DISCORD_ADMIN_ROLE_ID`: required for `/slop …`. */
@@ -107,6 +116,7 @@ export class SlopBot {
   private readonly community: CommunityRepo;
   private readonly bus: Bus;
   private readonly stats: StatsService;
+  private readonly achievements: AchievementLog;
   private readonly adapter: DiscordAdapter;
   private readonly logger: Logger;
   private readonly adminRoleId: string;
@@ -114,11 +124,14 @@ export class SlopBot {
   private readonly templateCategoryId: string | null;
   /** Slugs being created, so two concurrent `/slop new` cannot both pass the "slug free" check. */
   private readonly creating = new Set<string>();
+  /** True while {@link ensureLogbooks} runs, so that two runs cannot create two channels. */
+  private ensuringLogbooks = false;
 
   constructor(options: SlopBotOptions) {
     this.community = options.community;
     this.bus = options.bus;
     this.stats = options.stats;
+    this.achievements = options.achievements;
     this.adapter = options.adapter;
     this.logger = options.logger;
     this.adminRoleId = options.adminRoleId;
@@ -212,6 +225,7 @@ export class SlopBot {
           name: kind,
           parentId: categoryId,
           topic: CHANNEL_TOPICS[kind],
+          readOnly: kind === LOGBOOK_CHANNEL,
         });
         created.push(id);
         channelIds.set(kind, id);
@@ -242,6 +256,7 @@ export class SlopBot {
 
     const premiseChannel = channelIds.get(PREMISE_CHANNEL);
     if (premiseChannel) await this.postPremise(slop, premiseChannel);
+    await this.post(slug, LOGBOOK_CHANNEL, logbookOpenedMessage(slop));
 
     void this.bus.emit('slop.created', { slop, channels });
     this.logger.info('Slop created', { slug, week });
@@ -448,6 +463,96 @@ export class SlopBot {
       return;
     }
     for (const slop of slops) await this.announceGoals(slop.slug, { skipEmpty: true });
+  }
+
+  /** A line in the slop's `logbook` (#38): build, achievement, issue, merged pull request. */
+  async log(slug: string, entry: LogbookEntry): Promise<void> {
+    await this.post(slug, LOGBOOK_CHANNEL, logbookMessage(entry));
+  }
+
+  /**
+   * At startup (#38): gives a `logbook` to every active slop that has none (created before #38, or
+   * whose logbook was deleted by hand), in its category, then reposts its known history there:
+   * builds and achievements, oldest first. Idempotent: a slop that has its `logbook` is left alone.
+   * Never rejects.
+   */
+  async ensureLogbooks(): Promise<void> {
+    if (this.ensuringLogbooks) return;
+    this.ensuringLogbooks = true;
+    try {
+      const slops = await this.community.listSlops({ status: 'active' });
+      for (const slop of slops) {
+        try {
+          await this.ensureLogbook(slop);
+        } catch (error) {
+          this.logger.error('Could not create the logbook of a slop', { slug: slop.slug, error });
+        }
+      }
+    } catch (error) {
+      this.logger.error('Could not list the active slops for their logbook', { error });
+    } finally {
+      this.ensuringLogbooks = false;
+    }
+  }
+
+  private async ensureLogbook(slop: Slop): Promise<void> {
+    const channels = await this.community.listChannels(slop.slug);
+    if (channels.some((c) => c.kind === LOGBOOK_CHANNEL)) return;
+    if (!slop.discord_category_id) {
+      this.logger.warn('No Discord category for this slop: no logbook', { slug: slop.slug });
+      return;
+    }
+    let channelId: string;
+    try {
+      channelId = await this.adapter.createTextChannel({
+        name: LOGBOOK_CHANNEL,
+        parentId: slop.discord_category_id,
+        topic: CHANNEL_TOPICS[LOGBOOK_CHANNEL],
+        readOnly: true,
+      });
+    } catch (error) {
+      if (!(error instanceof MissingChannelError)) throw error;
+      this.logger.warn('The category of this slop is gone: no logbook', { slug: slop.slug });
+      return;
+    }
+    try {
+      await this.community.setChannel(slop.slug, LOGBOOK_CHANNEL, channelId);
+    } catch (error) {
+      await this.rollback([channelId]);
+      throw error;
+    }
+    this.logger.info('Logbook created for an existing slop', { slug: slop.slug });
+
+    const history = await this.logbookHistory(slop);
+    try {
+      await this.adapter.sendMessage(channelId, logbookCatchUpMessage(slop));
+      for (const { at, entry } of history) {
+        await this.adapter.sendMessage(channelId, logbookMessage(entry, { at }));
+      }
+    } catch (error) {
+      this.logger.warn('Could not repost the whole history in the logbook', {
+        slug: slop.slug,
+        error,
+      });
+    }
+  }
+
+  /** Builds and achievements of a slop, oldest first. */
+  private async logbookHistory(slop: Slop): Promise<{ at: string; entry: LogbookEntry }[]> {
+    const builds = (await this.community.listBuilds(slop.slug)).map((build) => ({
+      at: build.deployed_at,
+      entry: {
+        kind: 'build',
+        build,
+        play_url: `${this.playUrl(slop.slug)}/b/${build.hash}/`,
+      } satisfies LogbookEntry,
+    }));
+    const achievements = (await this.achievements.history(slop.slug)).map((achievement) => ({
+      at: achievement.unlocked_at,
+      entry: { kind: 'achievement', achievement } satisfies LogbookEntry,
+    }));
+    // Stable sort: builds (listed newest first) are reversed first, so equal dates keep their order.
+    return [...builds.reverse(), ...achievements].sort((a, b) => a.at.localeCompare(b.at));
   }
 
   /**

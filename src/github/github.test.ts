@@ -14,7 +14,12 @@ import {
 } from './repo.js';
 
 const TOKEN = 'github_pat_SECRET_do_not_log';
-const CONFIG: GitHubConfig = { token: TOKEN, org: 'Slop-Cafe', templateRepo: 'slop-template' };
+const CONFIG: GitHubConfig = {
+  token: TOKEN,
+  org: 'Slop-Cafe',
+  templateRepo: 'slop-template',
+  webhookSecret: null,
+};
 const TEMPLATE_MANIFEST = `{\n  "slop": "<slug>",\n  "events": {}\n}\n`;
 
 function slopFixture(overrides: Partial<Slop> = {}): Slop {

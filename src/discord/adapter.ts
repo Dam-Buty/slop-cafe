@@ -128,9 +128,16 @@ export interface DiscordAdapter {
   createCategory(name: string, options?: { templateId?: string }): Promise<string>;
   /**
    * Creates a text channel inside a category, with the category's permission overwrites (so it is
-   * synced with it), and returns its id.
+   * synced with it), and returns its id. With `readOnly`, players can read but not write: the
+   * category's overwrites go through `withReadOnly` (`@everyone` and every overwritten role or
+   * member denied posting, the bot's access on top).
    */
-  createTextChannel(input: { name: string; parentId: string; topic?: string }): Promise<string>;
+  createTextChannel(input: {
+    name: string;
+    parentId: string;
+    topic?: string;
+    readOnly?: boolean;
+  }): Promise<string>;
   /** Deletes a channel or category. Resolves if it is already gone. */
   deleteChannel(channelId: string): Promise<void>;
   /** Posts a message and returns its id. */

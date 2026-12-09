@@ -15,6 +15,7 @@
  * | `src/sdk/`       | `createSdkModule(services): SdkModule`                 | L2  |
  * | `src/discussions/` | `createDiscussionStore(db): DiscussionStore`         | #27 |
  * | `src/discussions/` | `createDiscussionsModule(services): DiscussionsModule` | #27 |
+ * | `src/github/`    | `createGitHubModule(services): GitHubModule`           | #38 |
  * | `src/discord/`   | `startDiscord(services, deps): Promise<DiscordModule>` | L5  |
  *
  * Every router is mounted at `/` and declares its full paths (e.g. `/api/events`).
@@ -27,7 +28,7 @@ import type Database from 'better-sqlite3';
 import type { Hono, MiddlewareHandler } from 'hono';
 import type { Config } from '../config.js';
 import type { GoalsResponse, LeaderboardResponse } from './api.js';
-import type { Bus } from './bus.js';
+import type { Achievement, Bus } from './bus.js';
 import type { CommunityRepo } from './community.js';
 import type { ManifestEnricher } from './credits.js';
 import type { DiscussionStore, PollPublisher } from './discussions.js';
@@ -81,10 +82,26 @@ export interface StatsService {
   goals(slug: string): Promise<GoalsResponse | null>;
 }
 
+/**
+ * Achievements of the slops (#38): community goals reached and games finished by connected players.
+ * Detected and recorded by the events module when events arrive, then announced on the bus
+ * (`achievement.unlocked`).
+ */
+export interface AchievementLog {
+  /**
+   * Every achievement recorded for the slop, oldest first (empty for an unknown slop). Goals of the
+   * current build that are already reached but not recorded yet (reached before achievements
+   * existed) are recorded first, without being announced: the caller is about to post the whole
+   * history, they must not come back later as news.
+   */
+  history(slug: string): Promise<Achievement[]>;
+}
+
 /** L1: `POST/GET /api/events`, leaderboards and goals routes. */
 export interface EventsModule {
   router: AppRouter;
   stats: StatsService;
+  achievements: AchievementLog;
 }
 
 /** L4: `GET /api/slops/:slug/credits`; subscribes to `build.deployed`. */
@@ -139,9 +156,16 @@ export interface DiscussionsModule {
   setPollPublisher(publisher: PollPublisher | null): void;
 }
 
+/** #38: `POST /api/github/webhook`, issues and pull requests of the game repositories. */
+export interface GitHubModule {
+  router: AppRouter;
+}
+
 /** Dependencies of the Discord bot provided by other modules. */
 export interface DiscordDeps {
   stats: StatsService;
+  /** Past achievements, reposted in the `logbook` of a slop that did not have one (#38). */
+  achievements: AchievementLog;
 }
 
 /**
