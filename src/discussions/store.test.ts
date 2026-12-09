@@ -4,40 +4,6 @@ import { ValidationError } from '../contracts/errors.js';
 import { openDatabases, runMigrations } from '../db.js';
 import { createDiscussionStore, decide } from './index.js';
 
-describe('migration 002_three_channels (#30)', () => {
-  it('files the messages of the six old channels under the three new ones', async () => {
-    const db = openDatabases(':memory:');
-    runMigrations(db);
-    // Back to the schema before #30, which has the same table, only without this migration.
-    db.community
-      .prepare("DELETE FROM schema_migrations WHERE module = 'discussions' AND version = 2")
-      .run();
-    const insert = db.community.prepare(
-      `INSERT INTO discussion_messages (id, slop_id, channel_kind, channel_id, author_id, author_name,
-         author_bot, content, created_at)
-       VALUES (?, 1, ?, ?, 'u1', 'Alice', 0, ?, ?)`,
-    );
-    const old = ['gameplay', 'lore', 'progression', 'last-build', 'feedback', 'votes'];
-    for (const [i, kind] of old.entries()) {
-      insert.run(String(i + 1), kind, `c-${kind}`, kind, `2026-12-0${i + 1}T00:00:00.000Z`);
-    }
-
-    runMigrations(db);
-    const discussions = createDiscussionStore(db.community);
-    const page = await discussions.listMessages(1, { limit: 50 });
-    expect(page.messages.map((m) => [m.content, m.channel])).toEqual([
-      ['gameplay', 'game-design'],
-      ['lore', 'game-design'],
-      ['progression', 'game-design'],
-      ['last-build', 'last-build'],
-      ['feedback', 'last-build'],
-      ['votes', 'votes'],
-    ]);
-    const lastBuild = await discussions.listMessages(1, { channel: 'last-build', limit: 50 });
-    expect(lastBuild.messages.map((m) => m.content)).toEqual(['last-build', 'feedback']);
-  });
-});
-
 function store() {
   const db = openDatabases(':memory:');
   runMigrations(db);

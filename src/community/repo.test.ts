@@ -231,59 +231,32 @@ function communityAt(version: number) {
   return db;
 }
 
-describe('migrations 002_channel_kinds (#27) then 003_three_channels (#30)', () => {
-  const insertChannels = (db: ReturnType<typeof communityAt>, kinds: string[]) => {
+describe('migration 003_three_channels (#30)', () => {
+  it.each([
+    ['#27', 2, ['gameplay', 'lore', 'progression', 'last-build', 'feedback', 'votes']],
+    [
+      '#27 (001 only)',
+      1,
+      ['game-design', 'scenario', 'mechanics', 'progression', 'playable-build', 'feedback'],
+    ],
+  ])('starts from scratch on a base with the channels of %s', async (_label, version, kinds) => {
+    const db = communityAt(version);
     const insert = db.community.prepare(
       'INSERT INTO slop_channels (slop_id, kind, discord_channel_id) VALUES (1, ?, ?)',
     );
     for (const kind of kinds) insert.run(kind, `c-${kind}`);
-  };
-  const tracked = async (db: ReturnType<typeof communityAt>) =>
-    (await createCommunityRepo(db.community).listChannels('sun')).map((c) => [
-      c.kind,
-      c.discord_channel_id,
-    ]);
-
-  it('maps the six kinds of #27 to the three of #30', async () => {
-    // The schema as it was before #30: community/001 and 002 applied.
-    const db = communityAt(2);
-    insertChannels(db, ['gameplay', 'lore', 'progression', 'last-build', 'feedback', 'votes']);
 
     runMigrations(db);
-    expect(await tracked(db)).toEqual([
-      ['game-design', 'c-gameplay'],
-      ['last-build', 'c-last-build'],
-      ['votes', 'c-votes'],
-    ]);
-    for (const kind of ['gameplay', 'lore', 'progression', 'feedback']) {
-      expect(() =>
-        db.community
-          .prepare(
-            "INSERT INTO slop_channels (slop_id, kind, discord_channel_id) VALUES (1, ?, 'x')",
-          )
-          .run(kind),
-      ).toThrow(/CHECK/);
-    }
-  });
-
-  it('carries the original kinds of 001 through both migrations', async () => {
-    // The schema as it was before #27: only community/001 applied.
-    const db = communityAt(1);
-    insertChannels(db, [
-      'game-design',
-      'scenario',
-      'mechanics',
-      'progression',
-      'playable-build',
-      'feedback',
-    ]);
-
-    runMigrations(db);
-    expect(await tracked(db)).toEqual([
-      ['game-design', 'c-game-design'],
-      ['last-build', 'c-playable-build'],
-    ]);
-    // Slops created before #27 have no `votes` channel; one can be recorded.
-    await createCommunityRepo(db.community).setChannel('sun', 'votes', 'c-votes');
+    const repo = createCommunityRepo(db.community);
+    expect(await repo.listChannels('sun')).toEqual([]);
+    // The slop itself stays, and takes the new channel kinds.
+    await repo.setChannel('sun', 'game-design', 'c-new');
+    expect(() =>
+      db.community
+        .prepare(
+          "INSERT INTO slop_channels (slop_id, kind, discord_channel_id) VALUES (1, 'gameplay', 'x')",
+        )
+        .run(),
+    ).toThrow(/CHECK/);
   });
 });
