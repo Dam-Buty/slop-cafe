@@ -60,18 +60,26 @@ Ouvrez https://discord.com/developers/applications, connectez-vous avec votre co
 1. **Reset Token**, confirmez, puis **Copy**. C'est `DISCORD_TOKEN`. Discord ne le montre qu'une fois : si vous le perdez, refaites **Reset Token** (l'ancien cesse de marcher). C'est le mot de passe du bot : il ne va que dans `.env`, jamais dans un commit, un message ou une capture d'écran.
 2. **Public Bot** : désactivé. Seul le propriétaire de l'application peut alors inviter le bot : personne ne peut l'ajouter à un autre serveur.
 3. **Requires OAuth2 Code Grant** : désactivé.
-4. **Privileged Gateway Intents** : laissez **les trois désactivés** (Presence, Server Members, Message Content). Voir ci-dessous.
+4. **Privileged Gateway Intents** : activez **Message Content Intent**, laissez **Presence Intent** et **Server Members Intent** désactivés. Voir ci-dessous.
 5. **Save Changes**.
 
-### Intents : pourquoi aucun intent privilégié
+### Intents : pourquoi un seul intent privilégié
 
 Les intents sont les flux d'événements que le bot reçoit de Discord. Le bot demande le strict minimum, déclaré dans le code (`BOT_INTENTS`, [`src/discord/commands.ts`](../src/discord/commands.ts)) :
 
 | Intent | Privilégié | Pourquoi |
 |---|---|---|
 | `Guilds` | non | remplit le cache du serveur et de ses salons (où le bot crée la catégorie d'un slop), et livre la suppression d'un salon, pour que le bot oublie un salon supprimé à la main au lieu de planter. |
+| `GuildMessages` | non | reçoit la création, l'édition et la suppression des messages, pour suivre les discussions des salons d'un slop. |
+| `MessageContent` | **oui** | lit le texte de ces messages. Sans lui, Discord livre des messages vides. C'est la matière première de l'agent du slop, qui en tire les specs. |
+| `GuildMessageReactions` | non | suit les réactions aux messages, que l'agent lit avec les commentaires. |
+| `GuildMessagePolls` | non | suit les votes des sondages lancés dans `votes`, dont les résultats sont contraignants pour les specs. |
 
-C'est tout. Les commandes slash arrivent sans intent, avec les rôles de la personne qui les lance : pas besoin de `GuildMembers` (Server Members) pour vérifier le rôle admin. Le bot ne lit aucun message : pas de `GuildMessages` ni de `MessageContent`. Il n'a rien à activer dans le portail, puisque `Guilds` n'est pas privilégié.
+Pas besoin de `GuildMembers` (Server Members) : les commandes slash arrivent avec les rôles de la personne qui les lance, et les messages avec le nom de leur auteur.
+
+`MessageContent` est le seul intent à activer dans le portail. Il n'exige aucune vérification de Discord tant que le bot est sur moins de 100 serveurs, ce qui est le cas d'un bot privé.
+
+**Ce que le bot garde.** Le bot enregistre en base les messages et les réactions des salons des slops, et seulement ceux-là : contenu, auteur, dates. Ces données servent à l'agent du slop, qui les lit par l'API du backend ([#27](https://github.com/Dam-Buty/slop-cafe/issues/27)). Il ne lit ni les salons généraux du serveur ni les messages privés. Dites-le aux membres, par exemple dans le salon des règles.
 
 ## 3. La connexion OAuth2 du site
 
@@ -103,10 +111,12 @@ En local, ouvrez le site sur `http://localhost:3000` et non sur `http://127.0.0.
 Remplacez `<APP_ID>` par l'Application ID et ouvrez cette adresse dans le navigateur où vous êtes connecté à Discord :
 
 ```
-https://discord.com/oauth2/authorize?client_id=<APP_ID>&scope=bot+applications.commands&permissions=2252178039262224
+https://discord.com/oauth2/authorize?client_id=<APP_ID>&scope=bot+applications.commands&permissions=2815127992749072
 ```
 
 Choisissez le serveur slop-cafe, vérifiez les permissions listées, **Autoriser**. Le bot apparaît dans la liste des membres, hors ligne tant que le backend ne tourne pas. Discord lui crée un rôle à son nom, qui porte ces permissions : ne les retirez pas.
+
+> **En attendant #27.** Les intents, les permissions et les salons décrits ici sont ceux de [#27](https://github.com/Dam-Buty/slop-cafe/issues/27) (lecture des salons, sondages). Tant que #27 n'est pas mergée, le code demande encore l'ancien jeu (`Guilds` seul, entier `2252178039262224`) et crée les anciens salons. Utilisez quand même l'URL ci-dessus : un bot invité avec plus de permissions que le code n'en demande fonctionne.
 
 `npm run discord:register` (étape 7) affiche la même URL, calculée depuis le code ([`inviteUrl` dans `src/discord/commands.ts`](../src/discord/commands.ts)). Si les permissions changent un jour, reprenez l'URL qu'il affiche et réinvitez le bot : Discord met à jour son rôle.
 
@@ -121,17 +131,19 @@ Le strict minimum, avec la raison de chacune (la même liste que celle affichée
 
 | Permission | Pourquoi |
 |---|---|
-| View Channels | voir les salons où il poste. |
-| Manage Channels | créer la catégorie et les six salons d'un slop, et les supprimer si la création échoue à mi-chemin. |
+| View Channels | voir les salons d'un slop, pour y poster et en lire les messages. |
+| Read Message History | relire les messages postés pendant que le backend était arrêté, pour que l'agent n'en rate aucun. |
+| Manage Channels | créer la catégorie et les six salons d'un slop (`gameplay`, `lore`, `progression`, `last-build`, `feedback`, `votes`), et les supprimer si la création échoue à mi-chemin. |
 | Manage Roles | modifier les permissions de la catégorie et de ses salons pour archiver un slop en lecture seule (« Gérer les permissions » au niveau d'un salon). Le bot ne crée et ne modifie aucun rôle. |
 | Send Messages | poster la prémisse, les annonces de builds et l'état des objectifs communautaires. |
 | Embed Links | afficher leaderboards, builds et objectifs en encadrés (embeds). |
-| Pin Messages | épingler la prémisse dans `game-design`. |
+| Pin Messages | épingler la prémisse dans `gameplay`. |
+| Send Polls | publier dans `votes` les sondages lancés par l'agent du slop. C'est la seule chose que l'agent peut faire poster au bot. |
 | Send Messages in Threads | jamais utilisée pour poster. Discord ne laisse un bot refuser une permission dans un salon que s'il l'a lui-même, et l'archivage la refuse à `@everyone`. |
 | Create Public Threads | idem : refusée à `@everyone` à l'archivage. |
 | Create Private Threads | idem. |
 
-Ce que le bot n'a pas, volontairement : Administrator, Manage Server, Manage Messages, Mention Everyone, Read Message History. Il ne mentionne jamais personne, même si un titre ou des notes de build contiennent `@everyone`.
+Ce que le bot n'a pas, volontairement : Administrator, Manage Server, Manage Messages, Mention Everyone. Il lit les salons des slops, mais n'y modifie ni ne supprime aucun message. Il ne mentionne jamais personne, même si un titre ou des notes de build contiennent `@everyone`.
 
 ### Facultatif : cacher `/slop` aux non-admins
 
@@ -234,7 +246,7 @@ Vérifiez :
 1. Les logs affichent `Discord bot connected as slop-cafe#…`, et aucune erreur `The bot is not a member of DISCORD_GUILD_ID`. Le bot passe en ligne dans Discord.
 2. `curl localhost:3000/health` renvoie `"integrations":{"discord_bot":true,"discord_oauth":true,"deepseek":true}` (`deepseek` à `false` si vous n'avez pas de clé).
 3. http://localhost:3000 affiche la page d'accueil avec le bouton « Rejoindre le Discord » ; « Se connecter avec Discord » ramène sur le site, connecté.
-4. Dans Discord, `/slop new slug:test-setup title:Test premise:Vérifier que tout marche`, avec le rôle admin : une catégorie « Slop of the week … · Test » apparaît avec six salons, et la prémisse est épinglée dans `game-design`. Sans le rôle, la commande est refusée.
+4. Dans Discord, `/slop new slug:test-setup title:Test premise:Vérifier que tout marche`, avec le rôle admin : une catégorie « Slop of the week … · Test » apparaît avec six salons (`gameplay`, `lore`, `progression`, `last-build`, `feedback`, `votes`), et la prémisse est épinglée dans `gameplay`. Sans le rôle, la commande est refusée.
 5. `/slop archive slug:test-setup` : la catégorie passe en lecture seule pour `@everyone`.
 
 Ce slop de test n'existe que dans votre base locale (`./data`) : supprimez sa catégorie et ses salons à la main dans Discord (le bot le tolère), puis arrêtez `npm run dev` avant de passer à la suite.
@@ -330,7 +342,7 @@ Le jeu de démo ([`examples/demo-clicker`](../examples/demo-clicker/README.md)) 
   ```
 
   Le script affiche `deploy: done, playable at https://slop-cafe.lazone.at/play/demo-clicker/b/<sha>/`.
-- [ ] Le bot annonce le build dans `playable-build` (lien, hash court, notes).
+- [ ] Le bot annonce le build dans `last-build` (lien, hash court, notes).
 - [ ] https://slop-cafe.lazone.at/play/demo-clicker charge le jeu ; connecté avec Discord, 100 gouttes mènent à l'écran de fin, avec le classement « Plus rapides » où vous figurez.
 - [ ] `/leaderboard slug:demo-clicker` affiche le même classement.
 - [ ] `curl -s https://slop-cafe.lazone.at/api/slops/demo-clicker/goals` montre l'objectif `cups` à 1 au moins.
