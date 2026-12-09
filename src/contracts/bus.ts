@@ -26,7 +26,7 @@ export interface BusEvents {
   /**
    * A build was deployed and is now the current build of its slop.
    * Emitted by: hosting (L3), after the build is extracted and recorded.
-   * Listened by: discord (L5, announcement in `playable-build`), credits (L4, credits computation).
+   * Listened by: discord (L5, announcement in `last-build`), credits (L4, credits computation).
    */
   'build.deployed': {
     /** The slop, with `current_build_hash` already pointing at the new build. */

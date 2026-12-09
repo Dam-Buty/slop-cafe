@@ -14,12 +14,13 @@ export type ApiErrorCode =
   | 'not_found'
   | 'conflict'
   | 'payload_too_large'
-  | 'internal';
+  | 'internal'
+  | 'unavailable';
 
 /** Base class: an error with an HTTP status and an {@link ApiErrorCode}. */
 export class AppError extends Error {
   constructor(
-    readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 500,
+    readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 500 | 503,
     readonly code: ApiErrorCode,
     message: string,
   ) {
@@ -60,6 +61,13 @@ export class ConflictError extends AppError {
 export class PayloadTooLargeError extends AppError {
   constructor(message: string) {
     super(413, 'payload_too_large', message);
+  }
+}
+
+/** A dependency is down or disabled (e.g. the Discord bot, to publish a poll). HTTP 503. */
+export class ServiceUnavailableError extends AppError {
+  constructor(message: string) {
+    super(503, 'unavailable', message);
   }
 }
 

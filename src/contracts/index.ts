@@ -10,6 +10,7 @@ export * from './api.js';
 export * from './bus.js';
 export * from './community.js';
 export * from './credits.js';
+export * from './discussions.js';
 export * from './errors.js';
 export * from './events.js';
 export * from './identity.js';
