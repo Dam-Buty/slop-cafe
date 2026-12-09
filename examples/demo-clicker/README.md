@@ -57,7 +57,7 @@ e2e/                    test de bout en bout, propre au repo slop-cafe (à ne pa
 
 ## Déploiement
 
-Le workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) déploie à chaque push sur `main` :
+Le workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) ne part pas tout seul : on le lance à la main (**Actions** > **Déploiement** > **Run workflow**), et pour l'instant seul un admin du repo le peut. Après avoir vérifié ce rôle, il fait :
 
 1. checkout avec `fetch-depth: 0` : tout l'historique, pour le générique ;
 2. `npm ci`, `npm test`, `npm run build` → `dist/` ;

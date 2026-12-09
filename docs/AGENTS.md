@@ -44,4 +44,4 @@ Sur GitHub, seuls les membres de l'organisation (droit triage ou plus) peuvent s
 
 Les repos de jeux sont publics, et seul Dam-Buty est membre de l'organisation Slop-Cafe : les autres ont le droit de lecture, donc ne peuvent ni pousser sur le repo ni merger. Ils forkent et ouvrent une PR, que l'admin relit et merge. Aucune règle de protection de branche n'est nécessaire pour ça ; elle le deviendra le jour où d'autres personnes auront le droit d'écriture.
 
-Les PR de forks lancent `ci.yml` (tests et build, sans secret). Pour la première contribution de quelqu'un, GitHub demande à l'admin d'approuver le lancement des workflows : c'est le réglage par défaut, à garder. Le déploiement, lui, ne tourne qu'au push sur `main`, donc après un merge.
+Les PR de forks lancent `ci.yml` (tests et build, sans secret). Pour la première contribution de quelqu'un, GitHub demande à l'admin d'approuver le lancement des workflows : c'est le réglage par défaut, à garder. Le déploiement, lui, ne tourne jamais tout seul : l'admin le lance à la main sur `main`, donc après un merge.
