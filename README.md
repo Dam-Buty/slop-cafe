@@ -81,6 +81,7 @@ src/
   landing/        page d'accueil (L7), et les pages des agents /slop.md, /slops.md, /spec.md
   discord/        bot, commandes, automatisations, lecture des salons et sondages (L5, #27)
   discussions/    messages, réactions, sondages et décisions ; API de l'agent (#27)
+  github/         création du repo du jeu depuis le modèle, sur slop.created (#31)
   sdk/            SDK client servi en /sdk.js (L2)
 docs/             SETUP.md, DEPLOY.md, GAMES.md, AGENT_API.md, AGENTS.md
 examples/

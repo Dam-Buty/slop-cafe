@@ -14,13 +14,31 @@ Le slug : lettres minuscules, chiffres et tirets, 64 caractères au plus, sans t
 
 ## Checklist « nouveau slop »
 
+### Avec `GITHUB_TOKEN` (le cas normal)
+
+1. Sur Discord, avec le rôle admin : `/slop new slug:<slug> title:… premise:…`. Le bot crée la catégorie et ses salons, épingle la prémisse dans `game-design`, enregistre le slop, puis, en arrière-plan :
+   - crée `Slop-Cafe/<slug>` depuis `Slop-Cafe/slop-template`, en **public**, avec la prémisse pour description ;
+   - attend que la copie du modèle soit faite (quelques secondes), puis remplace `<slug>` par le slug dans `public/slop.json` et le committe sur `main` (« Slop <slug> : le manifeste prend son nom »).
+
+   Ce commit déclenche le workflow de déploiement : le build arrive dans `last-build`, et le jeu est jouable à `https://slop-cafe.lazone.at/play/<slug>`. Les votes se passent dans `votes`.
+2. Lancer l'agent de spec ([`/spec.md`](https://slop-cafe.lazone.at/spec.md)) : il remplit `SPEC.md` et crée les premières issues, avec leurs dépendances. Dès que le slop est actif, [`/slop.md`](https://slop-cafe.lazone.at/slop.md) envoie les agents de code sur son repo (voir [AGENTS.md](AGENTS.md)).
+
+C'est tout. Quelques détails :
+
+- **Le premier run du workflow échoue, et c'est normal.** Le commit initial de la copie du modèle déclenche lui aussi le workflow de déploiement, avec un `slop.json` qui contient encore `<slug>` : `scripts/deploy.sh` refuse l'envoi. Le run suivant, celui du commit du manifeste, passe. Une croix rouge dans l'onglet **Actions** du nouveau repo ne mérite donc pas d'enquête.
+- **Un repo existant n'est jamais touché.** Si `Slop-Cafe/<slug>` existe déjà, le backend le laisse tel quel (et le note dans ses logs).
+- **L'option `repo` de `/slop new`** enregistre un autre repo que `https://github.com/Slop-Cafe/<slug>`. Dans ce cas, rien n'est créé : ce repo-là est à votre charge.
+- **Si GitHub est en panne** (ou le jeton expiré), `/slop new` réussit quand même : une ligne `ERROR [github] Could not create the game repository (…)` apparaît dans les logs, avec l'étape et le statut HTTP. Créez alors le repo à la main, comme ci-dessous. Le jeton se met en place dans [SETUP.md](SETUP.md#le-jeton-github-github_token).
+
+### Sans jeton (repli manuel)
+
 1. Créer `Slop-Cafe/<slug>` depuis `Slop-Cafe/slop-template` (**Use this template** > **Create a new repository**), en **public**, avec le slug pour nom.
 2. Remplacer `<slug>` par le slug dans `public/slop.json` (champ `slop`). Sinon `scripts/deploy.sh` refuse l'envoi : le slug du manifeste doit être le nom du repo.
-3. Sur Discord, avec le rôle admin : `/slop new slug:<slug> title:… premise:… repo:https://github.com/Slop-Cafe/<slug>`. Le bot crée la catégorie et ses salons, et épingle la prémisse dans `gameplay`. L'option `repo` est facultative : sans elle, c'est cette URL-là qui est enregistrée.
+3. Sur Discord, avec le rôle admin : `/slop new slug:<slug> title:… premise:…`. Le bot crée la catégorie et ses salons (`game-design`, `last-build`, `votes`…), et épingle la prémisse dans `game-design`. L'option `repo` est facultative : sans elle, c'est `https://github.com/Slop-Cafe/<slug>` qui est enregistré.
 4. Pousser sur `main` : le workflow déploie le build, et le bot l'annonce dans `last-build`. Le jeu est jouable à `https://slop-cafe.lazone.at/play/<slug>`.
-5. Lancer l'agent de spec ([`/spec.md`](https://slop-cafe.lazone.at/spec.md)) : il remplit `SPEC.md` et crée les premières issues, avec leurs dépendances. Dès que le slop est actif, [`/slop.md`](https://slop-cafe.lazone.at/slop.md) envoie les agents de code sur son repo (voir [AGENTS.md](AGENTS.md)).
+5. Lancer l'agent de spec, comme ci-dessus.
 
-L'ordre compte : le backend refuse (404) le déploiement d'un slop qu'il ne connaît pas encore, donc `/slop new` avant le premier push sur `main` qui doit déployer.
+L'ordre compte : le backend refuse (404) le déploiement d'un slop qu'il ne connaît pas encore, donc `/slop new` avant le premier push sur `main` qui doit déployer. (Avec le jeton, l'ordre est garanti : le repo n'est créé qu'après l'enregistrement du slop.)
 
 ## Conventions d'un build
 
