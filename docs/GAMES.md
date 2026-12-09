@@ -34,7 +34,7 @@ C'est tout. Quelques détails :
 
 1. Créer `Slop-Cafe/<slug>` depuis `Slop-Cafe/slop-template` (**Use this template** > **Create a new repository**), en **public**, avec le slug pour nom.
 2. Remplacer `<slug>` par le slug dans `public/slop.json` (champ `slop`). Sinon `scripts/deploy.sh` refuse l'envoi : le slug du manifeste doit être le nom du repo.
-3. Sur Discord, avec le rôle admin : `/slop new slug:<slug> title:… premise:…`. Le bot crée la catégorie et ses salons (`game-design`, `last-build`, `votes`…), et épingle la prémisse dans `game-design`. L'option `repo` est facultative : sans elle, c'est `https://github.com/Slop-Cafe/<slug>` qui est enregistré.
+3. Sur Discord, avec le rôle admin : `/slop new slug:<slug> title:… premise:…`. Le bot crée la catégorie et ses salons (`game-design`, `last-build`, `votes`, `logbook`), et épingle la prémisse dans `game-design`. L'option `repo` est facultative : sans elle, c'est `https://github.com/Slop-Cafe/<slug>` qui est enregistré.
 4. Pousser sur `main` : le workflow déploie le build, et le bot l'annonce dans `last-build`. Le jeu est jouable à `https://slop-cafe.lazone.at/play/<slug>`.
 5. Lancer le product owner, comme ci-dessus.
 
@@ -150,6 +150,17 @@ Règles vérifiées au déploiement : identifiants `[a-z0-9-]`, 64 caractères a
 | `GET /api/slops/<slug>` | le slop, ses builds et le manifeste courant. |
 
 Le bot poste aussi l'état des objectifs dans `last-build` chaque jour à 17 h UTC, et `/leaderboard slug:<slug> [id]` affiche un classement dans Discord.
+
+### Le journal de bord (`logbook`)
+
+Le salon `logbook` du slop raconte l'histoire du jeu, une ligne par événement, en direct :
+
+- **chaque build déployé**, avec son lien ;
+- **chaque objectif communautaire atteint**, au moment où sa valeur franchit `target` : une seule fois par objectif (un build suivant qui relève la cible peut le faire atteindre à nouveau) ;
+- **chaque joueur connecté qui termine le jeu** (`game_completed`), une fois par joueur et par slop. Les joueurs anonymes ne sont pas annoncés, ni les `milestone` ;
+- **chaque issue ouverte** et **chaque PR mergée** sur le repo du jeu (webhook d'organisation, voir [SETUP.md](SETUP.md#le-webhook-du-journal-de-bord-github_webhook_secret)). Une PR fermée sans merge n'y apparaît pas.
+
+Côté jeu, rien à faire de plus : il suffit d'envoyer `game_completed` et de déclarer ses `community_goals`.
 
 ## Les crédits et `commits.json`
 

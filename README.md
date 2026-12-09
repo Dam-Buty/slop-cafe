@@ -6,9 +6,10 @@ Slop-cafe est une communauté Discord qui invente chaque semaine un jeu incréme
 
 Chaque semaine, un **slop** :
 
-- **une prémisse**, lancée par `/slop new` sur Discord : le bot crée une catégorie et trois salons (`game-design`, `last-build`, `votes`) et épingle la prémisse dans `game-design` ;
+- **une prémisse**, lancée par `/slop new` sur Discord : le bot crée une catégorie et quatre salons (`game-design`, `last-build`, `votes`, `logbook`) et épingle la prémisse dans `game-design` ;
 - **une discussion** : les joueurs parlent mécaniques, lore et progression dans `game-design`, racontent leurs parties dans `last-build` sous l'annonce du build, votent dans `votes` sur les sondages de l'agent du slop, et des agents en tirent des specs et du code ;
 - **un build jouable dans le navigateur**, qui évolue au fil de la semaine. Chaque déploiement est annoncé sur Discord, et chaque version garde son URL ;
+- **un journal de bord**, `logbook`, en lecture seule : le bot y écrit en direct l'histoire du jeu, builds, objectifs atteints, parties terminées, issues ouvertes et PR mergées sur son repo ;
 - **des classements, des objectifs communautaires et un générique** où chaque intervenant, humain ou agent, reçoit un titre de poste inventé dans l'esprit du jeu.
 
 Ce qui compte, c'est ce qui sort du processus collectif : des mécaniques que personne n'avait prévues, et voir sa suggestion devenir une feature. Si une prémisse prend bien dans la communauté, on peut la faire vivre au-delà de sa semaine, voire en faire un vrai jeu.
@@ -81,7 +82,7 @@ src/
   landing/        page d'accueil (L7), et les pages des agents /agents.md, /contributor.md, /maintainer.md, /product-owner.md, /slops.md
   discord/        bot, commandes, automatisations, lecture des salons et sondages (L5, #27)
   discussions/    messages, réactions, sondages et décisions ; API de l'agent (#27)
-  github/         création du repo du jeu depuis le modèle, sur slop.created (#31)
+  github/         création du repo du jeu depuis le modèle (#31), webhook d'organisation pour le logbook (#38)
   sdk/            SDK client servi en /sdk.js (L2)
 docs/             SETUP.md, DEPLOY.md, GAMES.md, AGENT_API.md, AGENTS.md
 examples/
@@ -98,7 +99,7 @@ Chaque module expose une fabrique dans son `index.ts`, avec une signature fixée
 - Chaque routeur est un `new Hono<AppEnv>()` qui déclare ses chemins complets (`/api/events`…).
 - `c.var.viewer` donne le visiteur courant (rempli par le middleware d'identité du module auth).
 - Les handlers peuvent lever les erreurs de `contracts/errors.ts` (`NotFoundError`, `ValidationError`…) : le gestionnaire global les transforme en réponse JSON `{ error: { code, message } }` avec le bon statut.
-- Les modules ne s'importent pas entre eux : ils communiquent par les contrats, le bus (`build.deployed`, `slop.created`, `slop.archived`) et les dépendances injectées par `app.ts` (`enrichManifest`, `stats`), et `index.ts` branche le bot sur l'API de l'agent (`setPollPublisher`).
+- Les modules ne s'importent pas entre eux : ils communiquent par les contrats, le bus (`build.deployed`, `slop.created`, `slop.archived`, `achievement.unlocked`, `issue.opened`, `pull_request.merged`) et les dépendances injectées par `app.ts` (`enrichManifest`, `stats`, `achievements`), et `index.ts` branche le bot sur l'API de l'agent (`setPollPublisher`).
 - `createEventStore` (L1) et `createCommunityRepo` (L3) renvoient les implémentations SQLite. Les doubles en mémoire de `src/testing/fakes.ts` restent disponibles pour les tests.
 
 ### Tests
