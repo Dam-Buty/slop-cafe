@@ -297,6 +297,41 @@ gh secret list --org Slop-Cafe && gh variable list --org Slop-Cafe
 
 Si vous changez un jour `DEPLOY_TOKEN` sur `poweredge`, mettez à jour le secret d'organisation en même temps, sinon tous les déploiements de jeux répondent 401.
 
+### Le jeton GitHub (`GITHUB_TOKEN`)
+
+Avec ce jeton, `/slop new` crée lui-même `Slop-Cafe/<slug>` depuis le modèle, en public, et y écrit le slug dans `public/slop.json` : ce commit déclenche le premier déploiement. Sans lui, tout le reste marche, mais le repo se crée à la main (checklist de [GAMES.md](GAMES.md#checklist--nouveau-slop-)).
+
+C'est un jeton d'accès personnel **fine-grained**, limité à l'organisation et à deux permissions. Il agit en votre nom : les repos et le commit du manifeste apparaissent comme créés par votre compte.
+
+**1. Autoriser les jetons fine-grained sur l'organisation.** **Settings** de l'organisation > **Personal access tokens** > **Settings** :
+
+- onglet **Fine-grained tokens** : cochez **Allow access via fine-grained personal access tokens** ;
+- si vous gardez **Require administrator approval**, le jeton restera « en attente » après sa création : approuvez-le dans **Personal access tokens** > **Pending requests** (c'est vous l'administrateur, ça prend dix secondes).
+
+**2. Créer le jeton.** Avatar en haut à droite > **Settings** > **Developer settings** > **Personal access tokens** > **Fine-grained tokens** > **Generate new token** :
+
+- **Token name** : `slop-cafe-backend` ;
+- **Resource owner** : `Slop-Cafe` (pas votre compte personnel : sinon le jeton ne voit pas l'organisation) ;
+- **Expiration** : 90 jours, par exemple. Évitez « No expiration » : un jeton qui fuit doit mourir de lui-même ;
+- **Repository access** : **All repositories**. Les repos des slops n'existent pas encore au moment de créer le jeton, « Only select repositories » ne les couvrirait pas ;
+- **Permissions** > **Repository permissions** :
+  - **Administration** : **Read and write**, pour créer un repo depuis le modèle ;
+  - **Contents** : **Read and write**, pour lire et committer `public/slop.json` ;
+  - **Metadata** passe en lecture seule d'office ; rien d'autre, et aucune permission d'organisation.
+
+**Generate token**, puis copiez la valeur (`github_pat_…`) : GitHub ne la montre qu'une fois. Elle va dans `GITHUB_TOKEN`, dans le `.env` de production sur `poweredge` (et en local seulement si vous voulez vraiment créer des repos depuis votre machine).
+
+**3. Vérifier.** Au prochain `/slop new`, les logs montrent `[github] Game repository created from the template`, puis `Manifest renamed, the first deploy is on its way`. En cas de problème, une ligne `ERROR [github] Could not create the game repository (…)` donne l'étape et le statut HTTP :
+
+- **401** : jeton expiré ou mal copié ;
+- **403** : permission manquante, jeton pas encore approuvé, ou organisation qui refuse les jetons fine-grained ;
+- **404** sur `generate` : le propriétaire du jeton n'est pas `Slop-Cafe`, ou `GITHUB_TEMPLATE_REPO` est faux ;
+- **422** sur `generate` : un repo de ce nom existe déjà (créé entre-temps) ou le nom est refusé.
+
+`/slop new` réussit dans tous les cas : seul le repo manque, à créer alors à la main.
+
+**4. Le renouveler.** GitHub envoie un e-mail quelques jours avant l'expiration. Notez la date dans votre agenda quand même : **Regenerate token** sur la page du jeton (mêmes permissions), remplacez `GITHUB_TOKEN` sur `poweredge`, puis `./deploy.sh` (ou `docker compose up -d`) pour relire le `.env`. Un jeton expiré ne casse rien d'autre que la création des repos (erreur 401 dans les logs).
+
 ## 9. Mise en ligne
 
 La suite se passe sur `poweredge` : suivez [DEPLOY.md](DEPLOY.md), section « Premier déploiement ». Vous y écrirez le `.env` de production (mêmes variables qu'à l'étape 6, avec des secrets de production, sans `NODE_ENV`, `PORT`, `PUBLIC_URL` ni `DATA_DIR`), trancherez la découverte Traefik, puis lancerez `./deploy.sh`.
