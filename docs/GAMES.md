@@ -7,7 +7,7 @@ Ce document est la référence pour les repos de jeux : conventions, SDK, manife
 ## Un repo par slop
 
 - Un repo **public** par slop dans l'organisation [Slop-Cafe](https://github.com/Slop-Cafe), **nommé d'après le slug** : `Slop-Cafe/empty-a-black-hole`. Le workflow de déploiement lit le slug dans le nom du repo, il n'y a rien à configurer par repo.
-- Créé depuis le repo modèle [`Slop-Cafe/slop-template`](https://github.com/Slop-Cafe/slop-template) (Vite + TypeScript sans framework, SDK branché, sauvegarde exportable, workflow de déploiement, `AGENTS.md` pour les agents). Le modèle est issu du jeu de démo [`examples/demo-clicker`](../examples/demo-clicker/README.md) ; il est en cours de création (#14), son README fera foi pour le détail des fichiers.
+- Créé depuis le repo modèle [`Slop-Cafe/slop-template`](https://github.com/Slop-Cafe/slop-template) : un jeu minimal (une jauge à remplir en cliquant) qui fait déjà tout ce que slop-cafe attend, en Vite + TypeScript sans framework. Il contient le SDK branché, un classement, un objectif communautaire, le générique, la sauvegarde exportable, le workflow de déploiement, et un [`AGENTS.md`](https://github.com/Slop-Cafe/slop-template/blob/main/AGENTS.md) (repris par `CLAUDE.md`) pour les agents qui développent le jeu. Son [README](https://github.com/Slop-Cafe/slop-template#readme) détaille les fichiers et les commandes ; ce document-ci décrit les règles du côté du backend.
 - Publics parce que sur le plan GitHub Free, le secret d'organisation `DEPLOY_TOKEN` et la variable `SLOP_CAFE_URL` ne sont pas accessibles aux repos privés. Leur mise en place, une fois pour toutes, est dans [SETUP.md](SETUP.md#8-lorganisation-github-slop-cafe).
 
 Le slug : lettres minuscules, chiffres et tirets, 64 caractères au plus, sans tiret au début ni à la fin (`empty-a-black-hole`).
@@ -15,7 +15,7 @@ Le slug : lettres minuscules, chiffres et tirets, 64 caractères au plus, sans t
 ## Checklist « nouveau slop »
 
 1. Créer `Slop-Cafe/<slug>` depuis `Slop-Cafe/slop-template` (**Use this template** > **Create a new repository**), en **public**, avec le slug pour nom.
-2. Remplacer `<slug>` par le slug dans `public/slop.json` (champ `slop`).
+2. Remplacer `<slug>` par le slug dans `public/slop.json` (champ `slop`). Sinon `scripts/deploy.sh` refuse l'envoi : le slug du manifeste doit être le nom du repo.
 3. Sur Discord, avec le rôle admin : `/slop new slug:<slug> title:… premise:… repo:https://github.com/Slop-Cafe/<slug>`. Le bot crée la catégorie et ses salons, et épingle la prémisse dans `game-design`. L'option `repo` est facultative : sans elle, c'est cette URL-là qui est enregistrée.
 4. Pousser sur `main` : le workflow déploie le build, et le bot l'annonce dans `playable-build`. Le jeu est jouable à `https://slop-cafe.lazone.at/play/<slug>`.
 
@@ -28,7 +28,7 @@ L'ordre compte : le backend refuse (404) le déploiement d'un slop qu'il ne conn
 - **Le jeu inclut `/sdk.js` et appelle `Slop.init()`** (voir ci-dessous).
 - **Le jeu tourne sans le SDK.** Appelez-le en `window.Slop?.…` : un backend en panne ou un bloqueur de scripts ne doit jamais empêcher de jouer.
 - **La sauvegarde reste dans le navigateur** (`localStorage`). Le backend ne stocke aucune sauvegarde.
-- **La sauvegarde s'exporte et s'importe en JSON.** Les builds changent souvent et cassent les sauvegardes : ce sont les joueurs qui écriront les convertisseurs. Mettez un numéro de version dans le format, et un seul endroit où convertir les anciennes versions à l'import (`SAVE_VERSION` et `importSave` dans la démo).
+- **La sauvegarde s'exporte et s'importe en JSON.** Les builds changent souvent et cassent les sauvegardes : ce sont les joueurs qui écriront les convertisseurs. Mettez un numéro de version dans le format, et un seul endroit où convertir les anciennes versions à l'import (`SAVE_VERSION` et `importSave` dans `src/game.ts` du modèle).
 - **Les classements sont réservés aux joueurs connectés avec Discord.** Proposez un bouton « Se connecter avec Discord » qui appelle `Slop.login()`.
 
 ## Le SDK
@@ -60,7 +60,7 @@ Slop.login();                                       // connexion Discord, puis r
 
 Les événements partent par lots (après 5 s, ou dès 20 en file), et par `sendBeacon` quand la page se ferme ou passe en arrière-plan. Un heartbeat compte le temps de jeu, onglet visible seulement, toutes les 30 s. En cas de panne réseau, les événements restent en file et l'envoi est retenté.
 
-En développement, hors de `/play/…` et sans options, le SDK prévient une fois en console et n'envoie rien. Le modèle passe lui-même le slug de `slop.json` et un hash factice (`0000000`) à `init()`, et `vite dev` relaie `/sdk.js` et `/api` vers `SLOP_CAFE_URL` (ou `http://localhost:3000`, un backend lancé avec `npm run dev`).
+En développement, hors de `/play/…` et sans options, le SDK prévient une fois en console et n'envoie rien. Le modèle passe lui-même le slug de `slop.json` et un hash factice (`0000000`) à `init()` (tant que `slop.json` contient `<slug>`, il tourne hors ligne et n'envoie rien), et `vite dev` relaie `/sdk.js` et `/api` vers `SLOP_CAFE_URL` (`SLOP_CAFE_URL=https://slop-cafe.lazone.at npm run dev`), ou vers `http://localhost:3000` sans elle (un backend lancé avec `npm run dev` dans ce repo).
 
 ## Les événements
 
@@ -202,7 +202,7 @@ Les anciens builds restent jouables à leur URL (`/play/<slug>/b/<hash>/`), ce q
 
 ### Le workflow
 
-`.github/workflows/deploy.yml` du modèle (repris de [la démo](../examples/demo-clicker/.github/workflows/deploy.yml)) :
+[`.github/workflows/deploy.yml`](https://github.com/Slop-Cafe/slop-template/blob/main/.github/workflows/deploy.yml) du modèle :
 
 ```yaml
 name: Déploiement
@@ -235,7 +235,9 @@ jobs:
       - run: npm test
       - run: npm run build
 
+      # Not in the template repository itself: the template is not a slop.
       - name: Déploiement sur slop-cafe
+        if: github.event.repository.name != 'slop-template'
         run: scripts/deploy.sh
         env:
           SLOP_CAFE_URL: ${{ vars.SLOP_CAFE_URL }}
@@ -244,7 +246,9 @@ jobs:
           HASH: ${{ github.sha }}
 ```
 
-[`scripts/deploy.sh`](../examples/demo-clicker/scripts/deploy.sh) vérifie que `dist/index.html` et `dist/slop.json` existent, produit `commits.json` (`node scripts/commits.mjs`), fait l'archive, puis l'appel `curl` ci-dessus. Il traite un 409 comme un succès.
+[`scripts/deploy.sh`](https://github.com/Slop-Cafe/slop-template/blob/main/scripts/deploy.sh) vérifie que `dist/index.html` et `dist/slop.json` existent, et que le slug de `slop.json` est bien `SLUG` (le nom du repo) : sinon il s'arrête avant l'envoi, en le disant. Il produit ensuite `commits.json` (`node scripts/commits.mjs`), fait l'archive, puis l'appel `curl` ci-dessus. Il traite un 409 comme un succès.
+
+Dans le repo `slop-template` lui-même, le jeu est testé et construit, mais l'étape de déploiement est sautée : le modèle n'est pas un slop.
 
 Rien à configurer par repo : le slug est le nom du repo, `DEPLOY_TOKEN` et `SLOP_CAFE_URL` viennent de l'organisation.
 
@@ -262,5 +266,6 @@ SLOP_CAFE_URL=https://slop-cafe.lazone.at SLUG=<slug> scripts/deploy.sh
 
 ## Pour aller plus loin
 
-- [`examples/demo-clicker`](../examples/demo-clicker/README.md) : un jeu complet et minimal (un bouton, un compteur, un `game_completed` à 100 clics, un classement, un objectif, le générique), testé de bout en bout contre le vrai backend.
+- [`Slop-Cafe/slop-template`](https://github.com/Slop-Cafe/slop-template) : le point de départ de chaque jeu, son README et son `AGENTS.md`.
+- [`examples/demo-clicker`](../examples/demo-clicker/README.md) : le jeu de démo dont le modèle est issu (un bouton, un compteur, un `game_completed` à 100 clics, un classement, un objectif, le générique), testé de bout en bout contre le vrai backend.
 - [BRIEF.md](../BRIEF.md) : le cahier des charges du backend.

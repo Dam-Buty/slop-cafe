@@ -20,7 +20,7 @@ Ce repo est le **backend**. Un seul process TypeScript fait tourner :
 - le méta-backend communautaire (slops, channels, builds, membres) ;
 - l'hébergement web (page d'accueil, builds jouables), sur https://slop-cafe.lazone.at.
 
-Les jeux, eux, vivent chacun dans un repo public de l'organisation [Slop-Cafe](https://github.com/Slop-Cafe), créé depuis le modèle `Slop-Cafe/slop-template`.
+Les jeux, eux, vivent chacun dans un repo public de l'organisation [Slop-Cafe](https://github.com/Slop-Cafe), créé depuis le modèle [`Slop-Cafe/slop-template`](https://github.com/Slop-Cafe/slop-template) (voir [docs/GAMES.md](docs/GAMES.md)).
 
 ## Documentation
 

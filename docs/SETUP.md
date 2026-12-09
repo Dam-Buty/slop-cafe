@@ -241,7 +241,7 @@ Ce slop de test n'existe que dans votre base locale (`./data`) : supprimez sa ca
 
 ## 8. L'organisation GitHub Slop-Cafe
 
-Chaque slop a son repo public `Slop-Cafe/<slug>`, créé depuis le modèle `Slop-Cafe/slop-template` (voir [GAMES.md](GAMES.md)). Sa CI déploie sur ce backend sans aucune configuration par repo, grâce à deux réglages faits **une seule fois** au niveau de l'organisation.
+Chaque slop a son repo public `Slop-Cafe/<slug>`, créé depuis le modèle [`Slop-Cafe/slop-template`](https://github.com/Slop-Cafe/slop-template) (voir [GAMES.md](GAMES.md)). Sa CI déploie sur ce backend sans aucune configuration par repo, grâce à deux réglages faits **une seule fois** au niveau de l'organisation.
 
 Les repos des jeux sont **publics** : sur le plan GitHub Free, les secrets et variables d'organisation ne sont pas accessibles aux repos privés.
 
@@ -340,7 +340,7 @@ Le jeu de démo ([`examples/demo-clicker`](../examples/demo-clicker/README.md)) 
 **Les jeux de la communauté**
 
 - [ ] Le secret `DEPLOY_TOKEN` et la variable `SLOP_CAFE_URL` sont définis sur l'organisation Slop-Cafe (étape 8).
-- [ ] Quand `Slop-Cafe/slop-template` existe : un premier slop suit la checklist « nouveau slop » de [GAMES.md](GAMES.md), et son workflow de déploiement passe au vert.
+- [ ] Un premier slop suit la checklist « nouveau slop » de [GAMES.md](GAMES.md) (repo créé depuis `Slop-Cafe/slop-template`), et son workflow de déploiement passe au vert.
 
 **Après**
 
