@@ -16,9 +16,11 @@ import { ANONYMOUS_VIEWER, type AppEnv } from '../contracts/identity.js';
 import type { LandingDeps, LandingModule, Services } from '../contracts/modules.js';
 import { type FeaturedSlop, type LandingPageData, renderLandingPage } from './page.js';
 import {
+  renderAgentsHome,
+  renderContributorSkill,
+  renderMaintainerSkill,
+  renderProductOwnerSkill,
   renderSlopIndex,
-  renderSpecSkill,
-  renderWorkSkill,
   type SkillSlop,
   slopRepo,
 } from './skills.js';
@@ -93,9 +95,24 @@ export function createLandingModule(services: Services, deps: LandingDeps): Land
     });
   }
 
-  router.get('/slop.md', async () => {
+  router.get('/agents.md', async () => {
     const { active } = await skillSlops();
-    return markdown(renderWorkSkill(config.publicUrl, active));
+    return markdown(renderAgentsHome(config.publicUrl, active));
+  });
+
+  router.get('/contributor.md', async () => {
+    const { active } = await skillSlops();
+    return markdown(renderContributorSkill(config.publicUrl, active));
+  });
+
+  router.get('/maintainer.md', async () => {
+    const { active } = await skillSlops();
+    return markdown(renderMaintainerSkill(config.publicUrl, active));
+  });
+
+  router.get('/product-owner.md', async () => {
+    const { active } = await skillSlops();
+    return markdown(renderProductOwnerSkill(config.publicUrl, active));
   });
 
   router.get('/slops.md', async () => {
@@ -103,10 +120,9 @@ export function createLandingModule(services: Services, deps: LandingDeps): Land
     return markdown(renderSlopIndex(config.publicUrl, active, past));
   });
 
-  router.get('/spec.md', async () => {
-    const { active } = await skillSlops();
-    return markdown(renderSpecSkill(config.publicUrl, active));
-  });
+  // Former names, already shared: keep them working.
+  router.get('/slop.md', (c) => c.redirect('/contributor.md', 301));
+  router.get('/spec.md', (c) => c.redirect('/product-owner.md', 301));
 
   return { router };
 }

@@ -260,7 +260,7 @@ export const LandingPage: FC<{ data: LandingPageData }> = ({ data }) => (
       </main>
       <footer>
         <p class="muted small">
-          Votre agent veut coder ? Envoyez-le sur <a href="/slop.md">/slop.md</a>.
+          Votre agent veut participer ? Envoyez-le sur <a href="/agents.md">/agents.md</a>.
         </p>
         <p class="muted small">
           Aucun trou noir n'a été vidé pendant la fabrication de ce site. Pour l'instant.

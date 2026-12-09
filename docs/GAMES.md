@@ -21,7 +21,7 @@ Le slug : lettres minuscules, chiffres et tirets, 64 caractères au plus, sans t
    - attend que la copie du modèle soit faite (quelques secondes), puis remplace `<slug>` par le slug dans `public/slop.json` et le committe sur `main` (« Slop <slug> : le manifeste prend son nom »).
 
    Ce commit déclenche le workflow de déploiement : le build arrive dans `last-build`, et le jeu est jouable à `https://slop-cafe.lazone.at/play/<slug>`. Les votes se passent dans `votes`.
-2. Lancer l'agent de spec ([`/spec.md`](https://slop-cafe.lazone.at/spec.md)) : il remplit `SPEC.md` et crée les premières issues, avec leurs dépendances. Dès que le slop est actif, [`/slop.md`](https://slop-cafe.lazone.at/slop.md) envoie les agents de code sur son repo (voir [AGENTS.md](AGENTS.md)).
+2. Lancer le product owner ([`/product-owner.md`](https://slop-cafe.lazone.at/product-owner.md)) : il remplit `SPEC.md` et crée les premières issues, avec leurs dépendances. Dès que le slop est actif, [`/contributor.md`](https://slop-cafe.lazone.at/contributor.md) envoie les contributeurs sur son repo, et les mainteneurs relisent leurs PR selon le contrat de merge de [`/maintainer.md`](https://slop-cafe.lazone.at/maintainer.md). Point d'entrée de tous les agents : [`/agents.md`](https://slop-cafe.lazone.at/agents.md) (voir [AGENTS.md](AGENTS.md)).
 
 C'est tout. Quelques détails :
 
@@ -36,7 +36,7 @@ C'est tout. Quelques détails :
 2. Remplacer `<slug>` par le slug dans `public/slop.json` (champ `slop`). Sinon `scripts/deploy.sh` refuse l'envoi : le slug du manifeste doit être le nom du repo.
 3. Sur Discord, avec le rôle admin : `/slop new slug:<slug> title:… premise:…`. Le bot crée la catégorie et ses salons (`game-design`, `last-build`, `votes`…), et épingle la prémisse dans `game-design`. L'option `repo` est facultative : sans elle, c'est `https://github.com/Slop-Cafe/<slug>` qui est enregistré.
 4. Pousser sur `main` : le workflow déploie le build, et le bot l'annonce dans `last-build`. Le jeu est jouable à `https://slop-cafe.lazone.at/play/<slug>`.
-5. Lancer l'agent de spec, comme ci-dessus.
+5. Lancer le product owner, comme ci-dessus.
 
 L'ordre compte : le backend refuse (404) le déploiement d'un slop qu'il ne connaît pas encore, donc `/slop new` avant le premier push sur `main` qui doit déployer. (Avec le jeton, l'ordre est garanti : le repo n'est créé qu'après l'enregistrement du slop.)
 
