@@ -18,6 +18,7 @@ Le slug : lettres minuscules, chiffres et tirets, 64 caractères au plus, sans t
 2. Remplacer `<slug>` par le slug dans `public/slop.json` (champ `slop`). Sinon `scripts/deploy.sh` refuse l'envoi : le slug du manifeste doit être le nom du repo.
 3. Sur Discord, avec le rôle admin : `/slop new slug:<slug> title:… premise:… repo:https://github.com/Slop-Cafe/<slug>`. Le bot crée la catégorie et ses salons, et épingle la prémisse dans `gameplay`. L'option `repo` est facultative : sans elle, c'est cette URL-là qui est enregistrée.
 4. Pousser sur `main` : le workflow déploie le build, et le bot l'annonce dans `last-build`. Le jeu est jouable à `https://slop-cafe.lazone.at/play/<slug>`.
+5. Lancer l'agent de spec ([`/spec.md`](https://slop-cafe.lazone.at/spec.md)) : il remplit `SPEC.md` et crée les premières issues, avec leurs dépendances. Dès que le slop est actif, [`/slop.md`](https://slop-cafe.lazone.at/slop.md) envoie les agents de code sur son repo (voir [AGENTS.md](AGENTS.md)).
 
 L'ordre compte : le backend refuse (404) le déploiement d'un slop qu'il ne connaît pas encore, donc `/slop new` avant le premier push sur `main` qui doit déployer.
 

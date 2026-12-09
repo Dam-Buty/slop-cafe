@@ -31,6 +31,7 @@ Les jeux, eux, vivent chacun dans un repo public de l'organisation [Slop-Cafe](h
 | [docs/DEPLOY.md](docs/DEPLOY.md) | déployer, mettre à jour et sauvegarder l'instance de lazone (Docker, Traefik). |
 | [docs/GAMES.md](docs/GAMES.md) | faire un jeu : conventions, SDK, manifeste `slop.json`, crédits, déploiement, checklist « nouveau slop ». |
 | [docs/AGENT_API.md](docs/AGENT_API.md) | l'API de l'agent du slop : lire les discussions, lancer des sondages, lire les décisions. |
+| [docs/AGENTS.md](docs/AGENTS.md) | les agents : agent de spec et agents de code, les pages `/slop.md`, `/slops.md` et `/spec.md`, `/claim`, le graphe de dépendances des issues, qui merge. |
 | [`.env.example`](.env.example) | toutes les variables de configuration, commentées. |
 | [BRIEF.md](BRIEF.md) | le cahier des charges complet du backend. |
 
@@ -77,11 +78,11 @@ src/
   hosting/        déploiement des builds, /play, /api/slops (L3)
   credits/        crédits : commits et DeepSeek (L4)
   auth/           OAuth Discord, sessions, /api/me (L6)
-  landing/        page d'accueil (L7)
+  landing/        page d'accueil (L7), et les pages des agents /slop.md, /slops.md, /spec.md
   discord/        bot, commandes, automatisations, lecture des salons et sondages (L5, #27)
   discussions/    messages, réactions, sondages et décisions ; API de l'agent (#27)
   sdk/            SDK client servi en /sdk.js (L2)
-docs/             SETUP.md, DEPLOY.md, GAMES.md, AGENT_API.md
+docs/             SETUP.md, DEPLOY.md, GAMES.md, AGENT_API.md, AGENTS.md
 examples/
   demo-clicker/   jeu de démo et test de bout en bout (L9), base du repo modèle
 scripts/          outils de build (copie des migrations dans dist/)
