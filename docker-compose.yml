@@ -1,0 +1,64 @@
+# slop-cafe on lazone (host poweredge), behind the existing Traefik, at https://slop-cafe.lazone.at.
+# Deploy with ./deploy.sh; full procedure in docs/DEPLOY.md.
+
+# Fixed project name: the volume is always `slop-cafe_slop-cafe-data`, whatever the checkout folder.
+name: slop-cafe
+
+services:
+  slop-cafe:
+    build: .
+    restart: unless-stopped
+    env_file:
+      # Secrets (Discord, SESSION_SECRET, DEPLOY_TOKEN, API_READ_TOKEN, DeepSeek). Gitignored, next
+      # to this file. Required: in production the app refuses to start without its secrets.
+      - path: .env
+        required: true
+    environment:
+      # These override the same variables from .env.
+      - NODE_ENV=production
+      - DATA_DIR=/app/data
+      - PORT=3000
+      - PUBLIC_URL=https://slop-cafe.lazone.at
+    volumes:
+      # Named volume, kept across rebuilds and container recreation: community.db and events.db
+      # (with their -wal / -shm files) and the game builds (builds/:slug/:hash/).
+      - slop-cafe-data:/app/data
+    # The app closes the Discord bot and the SQLite databases on SIGTERM, within 10 s.
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.slop-cafe.rule=Host(`slop-cafe.lazone.at`)"
+      - "traefik.http.routers.slop-cafe.entrypoints=websecure"
+      - "traefik.http.routers.slop-cafe.tls.certresolver=letsencrypt"
+      - "traefik.http.services.slop-cafe.loadbalancer.server.port=3000"
+      # With the external `traefik` network below, also uncomment:
+      # - "traefik.docker.network=traefik"
+    # TO CHECK ON POWEREDGE before the first deployment (docs/DEPLOY.md, "Découverte Traefik"):
+    # if Traefik only reaches containers through an external `traefik` network (like videoclub),
+    # uncomment these lines and the top-level `networks:` block below. Leave them commented if
+    # Traefik reaches containers without it (like ayoka).
+    # networks:
+    #   - traefik
+
+volumes:
+  slop-cafe-data:
+
+# Variant B (external `traefik` network), see above:
+# networks:
+#   traefik:
+#     external: true

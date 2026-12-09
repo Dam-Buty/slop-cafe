@@ -1,0 +1,19 @@
+# Only package*.json, tsconfig*.json, scripts/ and src/ are needed to build the image.
+# Never send secrets, local data or local builds to the Docker daemon.
+.env
+.env.*
+!.env.example
+data/
+node_modules/
+dist/
+coverage/
+*.log
+.git/
+.github/
+docs/
+examples/
+*.md
+Dockerfile
+docker-compose*.yml
+.dockerignore
+deploy.sh
