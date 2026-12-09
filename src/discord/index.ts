@@ -120,6 +120,7 @@ export function createSlopBot(
     logger: services.logger.child('discord'),
     adminRoleId: services.config.discordBot?.adminRoleId ?? '',
     publicUrl: services.config.publicUrl,
+    templateCategoryId: services.config.discordBot?.templateCategoryId ?? null,
   });
 }
 

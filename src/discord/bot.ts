@@ -50,7 +50,7 @@ export const OPTION_LIMITS = {
 export const GOALS_CHANNEL: ChannelKind = 'last-build';
 
 /** Where the premise is posted and pinned. */
-export const PREMISE_CHANNEL: ChannelKind = 'gameplay';
+export const PREMISE_CHANNEL: ChannelKind = 'game-design';
 
 /** A parsed slash command. */
 export type SlashCommand =
@@ -96,6 +96,11 @@ export interface SlopBotOptions {
   adminRoleId: string;
   /** `PUBLIC_URL`, without trailing slash. */
   publicUrl: string;
+  /**
+   * `DISCORD_TEMPLATE_CATEGORY_ID`: category whose permissions every slop category copies. Null or
+   * absent: Discord's default permissions.
+   */
+  templateCategoryId?: string | null;
 }
 
 export class SlopBot {
@@ -106,6 +111,7 @@ export class SlopBot {
   private readonly logger: Logger;
   private readonly adminRoleId: string;
   private readonly publicUrl: string;
+  private readonly templateCategoryId: string | null;
   /** Slugs being created, so two concurrent `/slop new` cannot both pass the "slug free" check. */
   private readonly creating = new Set<string>();
 
@@ -117,6 +123,7 @@ export class SlopBot {
     this.logger = options.logger;
     this.adminRoleId = options.adminRoleId;
     this.publicUrl = options.publicUrl;
+    this.templateCategoryId = options.templateCategoryId ?? null;
   }
 
   // -------------------------------------------------------------------------
@@ -198,7 +205,7 @@ export class SlopBot {
     const channelIds = new Map<ChannelKind, string>();
     let slop: Slop;
     try {
-      const categoryId = await this.adapter.createCategory(categoryName(week, title));
+      const categoryId = await this.createCategory(categoryName(week, title), slug);
       created.push(categoryId);
       for (const kind of CHANNEL_KINDS) {
         const id = await this.adapter.createTextChannel({
@@ -251,6 +258,27 @@ export class SlopBot {
       ].join('\n'),
       ephemeral: true,
     };
+  }
+
+  /**
+   * The slop's category, with the template's permissions when one is configured. A missing template
+   * (deleted, wrong id, not a category) is logged and the category gets Discord's defaults: a
+   * forgotten setting must not block a new slop.
+   */
+  private async createCategory(name: string, slug: string): Promise<string> {
+    const templateId = this.templateCategoryId;
+    if (templateId) {
+      try {
+        return await this.adapter.createCategory(name, { templateId });
+      } catch (error) {
+        if (!(error instanceof MissingChannelError) || error.channelId !== templateId) throw error;
+        this.logger.warn(
+          'Template category not found (DISCORD_TEMPLATE_CATEGORY_ID): the slop category gets the default permissions',
+          { slug, template_category_id: templateId },
+        );
+      }
+    }
+    return this.adapter.createCategory(name);
   }
 
   /** Deletes what a failed `/slop new` created, children before the category. Best effort. */

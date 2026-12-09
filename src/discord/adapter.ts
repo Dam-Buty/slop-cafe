@@ -118,9 +118,18 @@ export class MissingChannelError extends Error {
  * refuses the call; they reject with {@link MissingChannelError} when the target channel is gone.
  */
 export interface DiscordAdapter {
-  /** Creates a category and returns its id. */
-  createCategory(name: string): Promise<string>;
-  /** Creates a text channel inside a category and returns its id. */
+  /**
+   * Creates a category and returns its id. With `templateId`, the category gets the permission
+   * overwrites of that template category (roles and members), plus a member overwrite that keeps
+   * the bot's access (`BOT_CHANNEL_ACCESS`) whatever the template denies. Without, Discord's
+   * defaults. Rejects with {@link MissingChannelError} for `templateId`, before creating anything,
+   * if the template is gone or is not a category.
+   */
+  createCategory(name: string, options?: { templateId?: string }): Promise<string>;
+  /**
+   * Creates a text channel inside a category, with the category's permission overwrites (so it is
+   * synced with it), and returns its id.
+   */
   createTextChannel(input: { name: string; parentId: string; topic?: string }): Promise<string>;
   /** Deletes a channel or category. Resolves if it is already gone. */
   deleteChannel(channelId: string): Promise<void>;
@@ -129,7 +138,8 @@ export interface DiscordAdapter {
   /** Pins a message posted by the bot. */
   pinMessage(channelId: string, messageId: string): Promise<void>;
   /**
-   * Makes a category and every channel in it read-only for `@everyone` (the bot keeps posting).
+   * Makes a category and every channel in it read-only for `@everyone` and for every role or member
+   * with an overwrite there, such as those copied from the template (the bot keeps posting).
    * Rejects with {@link MissingChannelError} if the category is gone.
    */
   lockCategory(categoryId: string): Promise<void>;

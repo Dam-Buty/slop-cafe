@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import {
   ApplicationCommandOptionType,
+  ChannelType,
   type ChatInputCommandInteraction,
   type Client,
   DiscordAPIError,
@@ -14,7 +15,9 @@ import {
   type Message,
   MessageFlags,
   MessageType,
+  OverwriteType,
   PermissionFlagsBits,
+  PermissionsBitField,
   RESTJSONErrorCodes,
 } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -30,12 +33,15 @@ import {
   toIncomingMessage,
 } from './client.js';
 import {
+  ARCHIVE_DENIED,
+  BOT_CHANNEL_ACCESS,
   BOT_INTENT_REASONS,
   BOT_INTENTS,
   BOT_PERMISSION_REASONS,
   BOT_PERMISSIONS,
   COMMANDS,
   inviteUrl,
+  withBotAccess,
 } from './commands.js';
 import { startDiscord } from './index.js';
 import {
@@ -292,6 +298,34 @@ describe('interactions', () => {
   });
 });
 
+const VIEW = PermissionFlagsBits.ViewChannel;
+const SEND = PermissionFlagsBits.SendMessages;
+
+describe('withBotAccess', () => {
+  const access = PermissionsBitField.resolve(
+    Object.keys(BOT_CHANNEL_ACCESS) as (keyof typeof BOT_CHANNEL_ACCESS)[],
+  );
+
+  it('only grants permissions the bot is invited with (Discord refuses more)', () => {
+    expect(access & ~BOT_PERMISSIONS).toBe(0n);
+  });
+
+  it('adds a member overwrite for the bot, or fixes its own, last', () => {
+    const everyone = { id: 'g', type: OverwriteType.Role, allow: 0n, deny: VIEW | SEND };
+    expect(withBotAccess([everyone], 'bot')).toEqual([
+      everyone,
+      { id: 'bot', type: OverwriteType.Member, allow: access, deny: 0n },
+    ]);
+    const manage = PermissionFlagsBits.ManageMessages;
+    const react = PermissionFlagsBits.AddReactions;
+    const own = { id: 'bot', type: OverwriteType.Member, allow: manage, deny: VIEW | react };
+    expect(withBotAccess([own, everyone], 'bot')).toEqual([
+      everyone,
+      { id: 'bot', type: OverwriteType.Member, allow: manage | access, deny: react },
+    ]);
+  });
+});
+
 describe('DiscordJsAdapter', () => {
   const unknownChannel = () =>
     new DiscordAPIError(
@@ -304,6 +338,7 @@ describe('DiscordJsAdapter', () => {
     );
 
   function fakeClient(channels: Record<string, ReturnType<typeof fakeChannel>>) {
+    let next = 0;
     const guild = {
       roles: { everyone: { id: 'everyone' } },
       channels: {
@@ -313,6 +348,7 @@ describe('DiscordJsAdapter', () => {
           if (!channel) throw unknownChannel();
           return channel;
         }),
+        create: vi.fn(async (_options: unknown) => ({ id: `new-${next++}` })),
       },
     };
     const client = {
@@ -323,11 +359,21 @@ describe('DiscordJsAdapter', () => {
     return client as unknown as Client;
   }
 
-  function fakeChannel(type: number, parentId: string | null) {
+  type Overwrite = { id: string; type: OverwriteType; allow: bigint; deny: bigint };
+
+  function fakeChannel(type: number, parentId: string | null, overwrites: Overwrite[] = []) {
     return {
       type,
       parentId,
-      permissionOverwrites: { edit: vi.fn(async () => {}) },
+      permissionOverwrites: {
+        edit: vi.fn(async () => {}),
+        cache: new Map(
+          overwrites.map((o) => [
+            o.id,
+            { id: o.id, type: o.type, allow: { bitfield: o.allow }, deny: { bitfield: o.deny } },
+          ]),
+        ),
+      },
       isSendable: () => type === 0,
       send: vi.fn(async () => ({ id: 'm1' })),
     };
@@ -344,12 +390,85 @@ describe('DiscordJsAdapter', () => {
         { id: 'everyone' },
         expect.objectContaining({ SendMessages: false, SendMessagesInThreads: false }),
       );
-      expect(channel.permissionOverwrites.edit).toHaveBeenCalledWith('bot', {
-        ViewChannel: true,
-        SendMessages: true,
-      });
+      expect(channel.permissionOverwrites.edit).toHaveBeenCalledWith(
+        'bot',
+        expect.objectContaining({ ViewChannel: true, SendMessages: true }),
+      );
     }
     expect(outsider.permissionOverwrites.edit).not.toHaveBeenCalled();
+  });
+
+  it('locks out the roles and members the template let post, but not the bot', async () => {
+    const overwrites: Overwrite[] = [
+      { id: 'everyone', type: OverwriteType.Role, allow: 0n, deny: VIEW },
+      { id: 'players', type: OverwriteType.Role, allow: VIEW | SEND, deny: 0n },
+      { id: 'alice', type: OverwriteType.Member, allow: SEND, deny: 0n },
+      { id: 'bot', type: OverwriteType.Member, allow: VIEW | SEND, deny: 0n },
+    ];
+    const category = fakeChannel(4, null, overwrites);
+    const adapter = new DiscordJsAdapter(fakeClient({ cat: category }), 'guild');
+    await adapter.lockCategory('cat');
+    const edit = category.permissionOverwrites.edit;
+    expect(edit).toHaveBeenCalledWith('players', ARCHIVE_DENIED, { type: OverwriteType.Role });
+    expect(edit).toHaveBeenCalledWith('alice', ARCHIVE_DENIED, { type: OverwriteType.Member });
+    expect(edit).not.toHaveBeenCalledWith('bot', ARCHIVE_DENIED, expect.anything());
+    expect(edit).not.toHaveBeenCalledWith('everyone', ARCHIVE_DENIED, expect.anything());
+    expect(edit).toHaveBeenLastCalledWith('bot', BOT_CHANNEL_ACCESS);
+  });
+
+  it('creates a category with the template overwrites plus the bot, and syncs its channels', async () => {
+    const template = fakeChannel(4, null, [
+      { id: 'everyone', type: OverwriteType.Role, allow: 0n, deny: VIEW },
+      { id: 'players', type: OverwriteType.Role, allow: VIEW, deny: 0n },
+    ]);
+    const client = fakeClient({ tpl: template });
+    const adapter = new DiscordJsAdapter(client, 'guild');
+    const guild = await client.guilds.fetch('guild');
+    const create = vi.mocked(guild.channels.create);
+
+    expect(await adapter.createCategory('Slop', { templateId: 'tpl' })).toBe('new-0');
+    const sent = create.mock.calls[0]?.[0] as unknown as { permissionOverwrites: Overwrite[] };
+    expect(sent).toMatchObject({ name: 'Slop', type: ChannelType.GuildCategory });
+    expect(sent.permissionOverwrites).toEqual(
+      withBotAccess(
+        [
+          { id: 'everyone', type: OverwriteType.Role, allow: 0n, deny: VIEW },
+          { id: 'players', type: OverwriteType.Role, allow: VIEW, deny: 0n },
+        ],
+        'bot',
+      ),
+    );
+
+    // The channel gets the overwrites of its parent, read from Discord.
+    await adapter.createTextChannel({ name: 'votes', parentId: 'tpl', topic: 't' });
+    expect(create.mock.calls[1]?.[0]).toMatchObject({
+      name: 'votes',
+      type: ChannelType.GuildText,
+      parent: 'tpl',
+      permissionOverwrites: [
+        { id: 'everyone', type: OverwriteType.Role, allow: 0n, deny: VIEW },
+        { id: 'players', type: OverwriteType.Role, allow: VIEW, deny: 0n },
+      ],
+    });
+  });
+
+  it('refuses a missing or non-category template before creating anything', async () => {
+    const client = fakeClient({ text: fakeChannel(0, null) });
+    const adapter = new DiscordJsAdapter(client, 'guild');
+    for (const templateId of ['gone', 'text']) {
+      await expect(adapter.createCategory('Slop', { templateId })).rejects.toEqual(
+        new MissingChannelError(templateId),
+      );
+    }
+    const guild = await client.guilds.fetch('guild');
+    expect(guild.channels.create).not.toHaveBeenCalled();
+    // Without a template: Discord's defaults.
+    await adapter.createCategory('Slop');
+    expect(guild.channels.create).toHaveBeenCalledWith({
+      name: 'Slop',
+      type: ChannelType.GuildCategory,
+      permissionOverwrites: undefined,
+    });
   });
 
   it('maps unknown channels to MissingChannelError', async () => {
