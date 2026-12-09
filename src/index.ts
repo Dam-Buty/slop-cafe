@@ -12,6 +12,7 @@ import { createApp, createServices } from './app.js';
 import { ConfigError, loadConfig } from './config.js';
 import type { DiscordModule } from './contracts/modules.js';
 import { startDiscord } from './discord/index.js';
+import { startGitHub } from './github/index.js';
 import { createLogger } from './logger.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
@@ -33,6 +34,7 @@ for (const warning of warnings) logger.warn(warning);
 
 const services = createServices(config, logger);
 const { app, stats, discussions } = createApp(services);
+startGitHub(services);
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   logger.info(`slop-cafe listening on http://localhost:${info.port}`, {
