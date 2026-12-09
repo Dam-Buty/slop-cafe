@@ -1,0 +1,42 @@
+# Deploys the game to slop-cafe on every push to main.
+#
+# Nothing to configure per repository:
+# - the slug of the slop is the repository name;
+# - DEPLOY_TOKEN (secret) and SLOP_CAFE_URL (variable) are set once on the Slop-Cafe organization.
+name: Déploiement
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time, in push order.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history: commits.json feeds the end credits.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+      - name: Déploiement sur slop-cafe
+        run: scripts/deploy.sh
+        env:
+          SLOP_CAFE_URL: ${{ vars.SLOP_CAFE_URL }}
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          SLUG: ${{ github.event.repository.name }}
+          HASH: ${{ github.sha }}

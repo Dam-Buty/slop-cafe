@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Demo Clicker · slop-cafe</title>
+    <!-- The slop-cafe SDK, served by the backend at the root: the one absolute path, on purpose.
+         `vite-ignore` tells Vite to leave this tag alone. -->
+    <script src="/sdk.js" vite-ignore></script>
+    <script type="module" src="./src/main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Demo Clicker</h1>
+        <p class="premise">Remplir une tasse de café, une goutte à la fois.</p>
+        <p class="player">
+          <span id="player">Connexion…</span>
+          <button id="login" type="button" hidden>Se connecter avec Discord</button>
+        </p>
+      </header>
+
+      <section class="cup" aria-label="La tasse">
+        <div class="cup-visual" aria-hidden="true"><div id="coffee"></div></div>
+        <p class="counter"><span id="drops">0</span> / <span id="goal">100</span> gouttes</p>
+        <button id="pour" type="button">Verser une goutte</button>
+        <p id="timer" class="timer"></p>
+      </section>
+
+      <section id="end" class="end" hidden>
+        <h2>Tasse pleine !</h2>
+        <p id="result"></p>
+        <button id="restart" type="button">Nouvelle tasse</button>
+
+        <h3 id="leaderboard-title">Classement</h3>
+        <ol id="leaderboard"></ol>
+        <p id="leaderboard-note" class="note"></p>
+
+        <h3>Générique</h3>
+        <ul id="credits" class="credits"></ul>
+        <p id="credits-note" class="note"></p>
+      </section>
+
+      <footer>
+        <button id="export" type="button">Exporter la sauvegarde</button>
+        <label class="import">
+          Importer une sauvegarde
+          <input id="import" type="file" accept="application/json,.json" />
+        </label>
+        <p id="save-status" class="note" role="status"></p>
+      </footer>
+    </main>
+  </body>
+</html>

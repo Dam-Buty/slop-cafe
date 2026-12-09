@@ -1,0 +1,27 @@
+{
+  "slop": "demo-clicker",
+  "events": {
+    "x.cup_filled": {
+      "description": "Une tasse est pleine (100 gouttes)",
+      "payload": { "drops": "number", "duration_s": "number" }
+    }
+  },
+  "leaderboards": [
+    {
+      "id": "fastest",
+      "title": "Plus rapides",
+      "event": "game_completed",
+      "field": "duration_s",
+      "order": "asc"
+    }
+  ],
+  "community_goals": [
+    {
+      "id": "cups",
+      "title": "Tasses remplies par la commu",
+      "event": "x.cup_filled",
+      "aggregate": "count",
+      "target": 1000
+    }
+  ]
+}

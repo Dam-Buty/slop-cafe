@@ -29,6 +29,7 @@ Aucune variable d'environnement n'est nécessaire en développement : les secret
 | `npm run lint` / `npm run format` | Biome : vérification / correction |
 | `npm run build` puis `npm start` | build dans `dist/` et lancement en mode compilé |
 | `npm run discord:register` | enregistre les commandes slash (L5) |
+| `npm run test:e2e` | test de bout en bout avec le jeu de démo (L9, voir [`examples/demo-clicker`](examples/demo-clicker/README.md)) |
 
 Les données (bases SQLite et builds des jeux) vont dans `DATA_DIR`, `./data` par défaut (gitignoré).
 
@@ -165,3 +166,10 @@ Choix faits pendant L0, là où le brief laissait la porte ouverte.
 - **Erreurs.** Connexion Discord non configurée : 503 sur `/auth/discord*` (`/api/me` répond toujours, anonyme). L'utilisateur refuse sur l'écran de Discord : retour à `return_to`, sans session. Discord refuse le code ou est injoignable : 502, rien n'est enregistré.
 - **Déconnexion.** `POST /auth/logout` répond 204 ; avec `?return_to=`, il redirige (303) vers ce chemin, pour qu'un simple formulaire HTML suffise. Pas de vérification d'origine : déconnecter quelqu'un à distance est sans conséquence.
 - **Développement.** L'URI de redirection est `${PUBLIC_URL}/auth/discord/callback` : ouvrez le site sur l'hôte de `PUBLIC_URL` (`localhost` et non `127.0.0.1`), sinon le cookie de connexion en cours n'est pas renvoyé au callback.
+
+### Jeu de démo et test de bout en bout (L9)
+
+- **Le jeu** vit dans [`examples/demo-clicker/`](examples/demo-clicker/README.md), autonome (son `package.json`, Vite + TypeScript sans framework, `base: './'`) pour servir de base au repo modèle `Slop-Cafe/slop-template`. Seul son dossier `e2e/` est propre à ce repo.
+- **Déploiement** : `scripts/commits.mjs` (sans dépendance) produit `commits.json`, `scripts/deploy.sh` fait l'archive et l'appel `curl`. Le workflow d'exemple appelle le script ; le test e2e aussi, si bien que le chemin testé est celui de la CI des jeux. Un 409 (commit déjà déployé) n'est pas une erreur. Les commits de merge sont exclus du générique.
+- **Le test e2e tourne dans un seul process vitest** : le vrai backend (`createServices` + `createApp`, bases dans un dossier temporaire, sans bot Discord ni `.env`) et Chromium piloté par la bibliothèque `playwright`. DeepSeek est doublé en remplaçant `fetch` pour `api.deepseek.com` avant la création de l'app : le vrai client DeepSeek (prompt, mode JSON, parsing) est exercé, sans réseau. Le slop et le membre sont créés par le `CommunityRepo`, comme le feraient `/slop new` et une connexion Discord ; la session est signée par le code du module auth.
+- **CI** : un job `e2e` à côté de `check` (installation du jeu, ses tests unitaires, Chromium, puis `npm run test:e2e`). `npm run typecheck` vérifie aussi `examples/demo-clicker/e2e/`.
