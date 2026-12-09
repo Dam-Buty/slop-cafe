@@ -8,6 +8,7 @@ import { escapeMarkdown } from 'discord.js';
 import type { GoalsResponse, LeaderboardResponse } from '../contracts/api.js';
 import type { BusEvents } from '../contracts/bus.js';
 import type { ChannelKind, Slop } from '../contracts/community.js';
+import type { Decision } from '../contracts/discussions.js';
 import type { LeaderboardDefinition } from '../contracts/manifest.js';
 import type { Embed, EmbedField, OutgoingMessage } from './adapter.js';
 
@@ -38,13 +39,15 @@ export function categoryName(week: string, title: string): string {
 
 /** Topic of each channel created for a slop. */
 export const CHANNEL_TOPICS: Record<ChannelKind, string> = {
-  'game-design':
-    'La vision du jeu : ce qu’on veut ressentir en y jouant. La prémisse est épinglée.',
-  scenario: 'L’histoire, le ton, les personnages, les textes du jeu.',
-  mechanics: 'Ce qu’on clique, ce qu’on achète, ce qui grossit.',
-  progression: 'Paliers, rythme, équilibrage : combien de temps pour arriver où.',
-  'playable-build': 'Les builds jouables, annoncés par le bot à chaque déploiement.',
-  feedback: 'Vos retours de partie : bugs, ennuis, moments de joie.',
+  gameplay:
+    'Ce qu’on fait dans le jeu, clic après clic : ce qu’on achète, ce qui grossit, ce qui déborde. La prémisse est épinglée ici.',
+  lore: 'Le monde, l’histoire, les personnages et les textes du jeu. Les théories farfelues sont les bienvenues.',
+  progression:
+    'Paliers, rythme, équilibrage : combien de temps pour passer de la petite cuillère à la pelleteuse.',
+  'last-build':
+    'Le dernier build jouable, annoncé à chaque déploiement, et les objectifs de la communauté.',
+  feedback: 'Vos retours de partie : bugs, longueurs, moments de grâce inattendus.',
+  votes: 'Les sondages qui décident de la suite. Ce qui sort d’ici atterrit dans les specs.',
 };
 
 /** Default game repository of a slop, by convention (see README, « Repos des jeux »). */
@@ -52,7 +55,7 @@ export function defaultRepoUrl(slug: string): string {
   return `https://github.com/Slop-Cafe/${slug}`;
 }
 
-/** The premise, posted and pinned in `game-design` when a slop is created. */
+/** The premise, posted and pinned in `gameplay` when a slop is created. */
 export function premiseMessage(slop: Slop, playUrl: string): OutgoingMessage {
   const lines = [
     `# ${slop.title}`,
@@ -69,7 +72,7 @@ export function premiseMessage(slop: Slop, playUrl: string): OutgoingMessage {
 /** Length of the short build hash shown in announcements. */
 export const SHORT_HASH_LENGTH = 7;
 
-/** Announcement posted in `playable-build` on `build.deployed`: link, short hash, notes. */
+/** Announcement posted in `last-build` on `build.deployed`: link, short hash, notes. */
 export function buildMessage({
   slop,
   build,
@@ -147,6 +150,31 @@ export function leaderboardEmbed(
     ),
     footer: { text: truncate(footer.join(' · '), LIMITS.footer) },
   };
+}
+
+/** Posted in `votes` when a poll of the agent is closed: its decision, binding for the specs. */
+export function pollResultMessage(decision: Decision): OutgoingMessage {
+  const question = escapeMarkdown(decision.question);
+  const lines = [`🗳️ **Sondage clos** : ${question}`];
+  const votes = (n: number) => `${formatNumber(n)} vote${n > 1 ? 's' : ''}`;
+  if (decision.outcome === 'adopted') {
+    const [winner] = decision.winners;
+    lines.push(
+      `La communauté a tranché : **${escapeMarkdown(winner?.text ?? '')}** (${votes(winner?.votes ?? 0)}). C’est désormais dans les specs.`,
+    );
+  } else if (decision.winners.length === 0) {
+    lines.push('Personne n’a voté : pas de majorité, la question reste ouverte.');
+  } else {
+    const names = decision.winners.map((w) => `**${escapeMarkdown(w.text)}**`).join(', ');
+    lines.push(
+      `Égalité au sommet entre ${names} (${votes(decision.winners[0]?.votes ?? 0)} chacun) : pas de majorité. L’agent ne tranchera pas seul, la question reviendra.`,
+    );
+  }
+  lines.push(
+    decision.results.map((r) => `${escapeMarkdown(r.text)} · ${formatNumber(r.votes)}`).join('\n'),
+  );
+  lines.push(`<${decision.url}>`);
+  return { content: truncate(lines.join('\n'), LIMITS.content) };
 }
 
 // ---------------------------------------------------------------------------

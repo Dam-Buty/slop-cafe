@@ -1,7 +1,11 @@
 /**
- * The narrow slice of Discord the bot needs, behind an interface so that the command and automation
- * logic (`bot.ts`) runs and is tested without Discord. `client.ts` implements it with discord.js;
- * tests use an in-memory double.
+ * The narrow slice of Discord the bot needs, behind interfaces so that the command, automation and
+ * tracking logic (`bot.ts`, `tracker.ts`) runs and is tested without Discord:
+ * - {@link DiscordAdapter}: what the bot does to Discord (`client.ts` over discord.js);
+ * - {@link DiscordEventHandler}: what Discord tells the bot (gateway events, translated by
+ *   `client.ts` into the plain objects below).
+ *
+ * Tests use an in-memory double of both (`fake-discord.ts`).
  * @module
  */
 
@@ -26,6 +30,76 @@ export interface Embed {
 export interface OutgoingMessage {
   content?: string;
   embeds?: Embed[];
+}
+
+/** A native Discord poll to publish. */
+export interface OutgoingPoll {
+  question: string;
+  /** 2 to 10 answers; Discord numbers them 1..n in this order. */
+  answers: string[];
+  durationHours: number;
+  allowMultiselect: boolean;
+}
+
+/** State of a poll message read back from Discord. */
+export interface PollState {
+  /** True once Discord has counted the final results (the poll is over). */
+  finalized: boolean;
+  /** Per answer: count reported by Discord and the voters' ids. */
+  answers: { id: number; votes: number; voters: string[] }[];
+}
+
+/** A message seen in a guild text channel or thread. */
+export interface IncomingMessage {
+  id: string;
+  /** The channel it was posted in: a text channel, or a thread. */
+  channelId: string;
+  /** The parent channel when `channelId` is a thread, else null. */
+  threadParentId: string | null;
+  author: { id: string; name: string; bot: boolean };
+  content: string;
+  /** ISO 8601. */
+  createdAt: string;
+  editedAt: string | null;
+  replyToId: string | null;
+  attachments: string[];
+  /** Question of a native poll carried by the message, or null. */
+  pollQuestion: string | null;
+  /** For a poll results message (sent by Discord when a poll ends): the poll message id. */
+  pollResultOf: string | null;
+  /** Reactions with their members. Only filled when reading the history (catch-up). */
+  reactions?: { emoji: string; users: string[] }[];
+}
+
+/** A reaction added or removed by a member. */
+export interface IncomingReaction {
+  messageId: string;
+  channelId: string;
+  /** Unicode emoji, or `<:name:id>` for a custom one. */
+  emoji: string;
+  userId: string;
+}
+
+/** A vote added or removed on a poll answer. */
+export interface IncomingPollVote {
+  messageId: string;
+  channelId: string;
+  answerId: number;
+  userId: string;
+}
+
+/** Gateway events the bot listens to, as plain objects. Implementations never reject. */
+export interface DiscordEventHandler {
+  messageCreated(message: IncomingMessage): Promise<void>;
+  /** An edit. `pollFinalized`: the message carries a poll whose results are now final. */
+  messageUpdated(message: IncomingMessage & { pollFinalized?: boolean }): Promise<void>;
+  messageDeleted(message: { id: string; channelId: string }): Promise<void>;
+  reactionAdded(reaction: IncomingReaction): Promise<void>;
+  reactionRemoved(reaction: IncomingReaction): Promise<void>;
+  /** A moderator removed every reaction of a message, or every reaction with one emoji. */
+  reactionsCleared(input: { messageId: string; channelId: string; emoji?: string }): Promise<void>;
+  pollVoteAdded(vote: IncomingPollVote): Promise<void>;
+  pollVoteRemoved(vote: IncomingPollVote): Promise<void>;
 }
 
 /**
@@ -59,4 +133,21 @@ export interface DiscordAdapter {
    * Rejects with {@link MissingChannelError} if the category is gone.
    */
   lockCategory(categoryId: string): Promise<void>;
+  /** Publishes a native poll and returns its message id. */
+  sendPoll(channelId: string, poll: OutgoingPoll): Promise<string>;
+  /** Ends a poll early. Discord then finalizes its results (shortly after, not at once). */
+  endPoll(channelId: string, messageId: string): Promise<void>;
+  /** Reads a poll's current state and voters. */
+  fetchPoll(channelId: string, messageId: string): Promise<PollState>;
+  /**
+   * Messages of a channel or thread posted after `after` (a message id; null: from the start),
+   * oldest first, at most `limit` (1 to 100), with their reactions and reacting members.
+   */
+  fetchMessagesAfter(
+    channelId: string,
+    after: string | null,
+    limit: number,
+  ): Promise<IncomingMessage[]>;
+  /** Ids of the threads of a channel, active and archived (public ones). */
+  listThreads(channelId: string): Promise<string[]>;
 }

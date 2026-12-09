@@ -12,8 +12,9 @@ import { createApp } from '../app.js';
 import { createBus } from '../bus.js';
 import { type Config, loadConfig } from '../config.js';
 import type { AppEnv } from '../contracts/identity.js';
-import type { Services, StatsService } from '../contracts/modules.js';
+import type { DiscussionsModule, Services, StatsService } from '../contracts/modules.js';
 import { openDatabases, runMigrations } from '../db.js';
+import { createDiscussionStore } from '../discussions/index.js';
 import { createLogger } from '../logger.js';
 import { InMemoryCommunityRepo, InMemoryEventStore } from './fakes.js';
 
@@ -42,6 +43,7 @@ export function createTestServices(overrides: Partial<Services> = {}): Services 
     db,
     community: new InMemoryCommunityRepo(),
     events: new InMemoryEventStore(),
+    discussions: createDiscussionStore(db.community),
     ...overrides,
   };
 }
@@ -51,8 +53,9 @@ export function createTestApp(overrides: Partial<Services> = {}): {
   app: Hono<AppEnv>;
   services: Services;
   stats: StatsService;
+  discussions: DiscussionsModule;
 } {
   const services = createTestServices(overrides);
-  const { app, stats } = createApp(services);
-  return { app, services, stats };
+  const { app, stats, discussions } = createApp(services);
+  return { app, services, stats, discussions };
 }

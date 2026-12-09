@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { CommunityRepo } from '../contracts/community.js';
 import { ConflictError, NotFoundError } from '../contracts/errors.js';
@@ -99,19 +100,19 @@ describe.each([
       const repo = makeRepo();
       const sun = await repo.createSlop({ slug: 'sun', title: 'a', premise: 'b' });
       await repo.setChannel('sun', 'feedback', 'c-feedback');
-      await repo.setChannel('sun', 'game-design', 'c-gd-old');
-      await repo.setChannel('sun', 'game-design', 'c-gd');
+      await repo.setChannel('sun', 'gameplay', 'c-gd-old');
+      await repo.setChannel('sun', 'gameplay', 'c-gd');
       expect(await repo.listChannels('sun')).toEqual([
-        { slop_id: sun.id, kind: 'game-design', discord_channel_id: 'c-gd' },
+        { slop_id: sun.id, kind: 'gameplay', discord_channel_id: 'c-gd' },
         { slop_id: sun.id, kind: 'feedback', discord_channel_id: 'c-feedback' },
       ]);
       expect(await repo.findChannel('c-gd')).toEqual({
         slop: sun,
-        channel: { slop_id: sun.id, kind: 'game-design', discord_channel_id: 'c-gd' },
+        channel: { slop_id: sun.id, kind: 'gameplay', discord_channel_id: 'c-gd' },
       });
       expect(await repo.findChannel('c-gd-old')).toBeNull();
-      await repo.removeChannel('sun', 'game-design');
-      await repo.removeChannel('sun', 'scenario');
+      await repo.removeChannel('sun', 'gameplay');
+      await repo.removeChannel('sun', 'lore');
       expect((await repo.listChannels('sun')).map((c) => c.kind)).toEqual(['feedback']);
     });
 
@@ -204,5 +205,57 @@ describe('SqliteCommunityRepo persistence', () => {
     expect(await createCommunityRepo(db.community).getBuild('sun', 'aaaaaaa')).toMatchObject({
       manifest: MANIFEST,
     });
+  });
+});
+
+describe('migration 002_channel_kinds (#27)', () => {
+  it('maps the old channel kinds to the new ones and drops mechanics', async () => {
+    const db = openDatabases(':memory:');
+    // The schema as it was before #27: only community/001 applied.
+    db.community.exec(`CREATE TABLE schema_migrations (
+      module TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, applied_at TEXT NOT NULL,
+      PRIMARY KEY (module, version)) STRICT`);
+    db.community.exec(
+      readFileSync(new URL('./migrations/001_init.community.sql', import.meta.url), 'utf8'),
+    );
+    db.community
+      .prepare("INSERT INTO schema_migrations VALUES ('community', 1, 'init', '2026-12-01')")
+      .run();
+    db.community
+      .prepare(
+        "INSERT INTO slops (id, slug, title, premise, week) VALUES (1, 'sun', 'S', 'P', '2026-49')",
+      )
+      .run();
+    const insert = db.community.prepare(
+      'INSERT INTO slop_channels (slop_id, kind, discord_channel_id) VALUES (1, ?, ?)',
+    );
+    for (const kind of [
+      'game-design',
+      'scenario',
+      'mechanics',
+      'progression',
+      'playable-build',
+      'feedback',
+    ]) {
+      insert.run(kind, `c-${kind}`);
+    }
+
+    runMigrations(db);
+    const repo = createCommunityRepo(db.community);
+    expect((await repo.listChannels('sun')).map((c) => [c.kind, c.discord_channel_id])).toEqual([
+      ['gameplay', 'c-game-design'],
+      ['lore', 'c-scenario'],
+      ['progression', 'c-progression'],
+      ['last-build', 'c-playable-build'],
+      ['feedback', 'c-feedback'],
+    ]);
+    await repo.setChannel('sun', 'votes', 'c-votes');
+    expect(() =>
+      db.community
+        .prepare(
+          "INSERT INTO slop_channels (slop_id, kind, discord_channel_id) VALUES (1, 'mechanics', 'x')",
+        )
+        .run(),
+    ).toThrow(/CHECK/);
   });
 });

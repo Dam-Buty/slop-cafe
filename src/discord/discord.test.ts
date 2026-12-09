@@ -3,13 +3,17 @@
  * and the discord.js glue (with hand-made doubles of the few discord.js objects it touches).
  */
 
+import { readFileSync } from 'node:fs';
 import {
   ApplicationCommandOptionType,
   type ChatInputCommandInteraction,
   type Client,
   DiscordAPIError,
+  GatewayIntentBits,
   type Interaction,
+  type Message,
   MessageFlags,
+  MessageType,
   PermissionFlagsBits,
   RESTJSONErrorCodes,
 } from 'discord.js';
@@ -17,8 +21,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { createTestServices } from '../testing/index.js';
 import { MissingChannelError } from './adapter.js';
 import type { CommandReply, SlopBot } from './bot.js';
-import { createInteractionHandler, DiscordJsAdapter, invokerOf, parseCommand } from './client.js';
-import { BOT_PERMISSIONS, COMMANDS, inviteUrl } from './commands.js';
+import {
+  compareSnowflakes,
+  createInteractionHandler,
+  DiscordJsAdapter,
+  invokerOf,
+  parseCommand,
+  toIncomingMessage,
+} from './client.js';
+import {
+  BOT_INTENT_REASONS,
+  BOT_INTENTS,
+  BOT_PERMISSION_REASONS,
+  BOT_PERMISSIONS,
+  COMMANDS,
+  inviteUrl,
+} from './commands.js';
 import { startDiscord } from './index.js';
 import {
   categoryName,
@@ -349,5 +367,113 @@ describe('DiscordJsAdapter', () => {
     await expect(new DiscordJsAdapter(client, 'g').createCategory('x')).rejects.toThrow(
       'not connected',
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// docs/SETUP.md is the reference for what the bot asks Discord (#27)
+// ---------------------------------------------------------------------------
+
+describe('intents and permissions match docs/SETUP.md', () => {
+  const setup = readFileSync(new URL('../../docs/SETUP.md', import.meta.url), 'utf8');
+
+  /** First column of the table that follows `heading`. */
+  function tableColumn(heading: string): string[] {
+    const start = setup.indexOf(heading);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const rows: string[] = [];
+    let inTable = false;
+    for (const line of setup.slice(start).split('\n').slice(1)) {
+      if (line.startsWith('|')) {
+        inTable = true;
+        const cell = line.split('|')[1]?.trim() ?? '';
+        if (!/^-+$/.test(cell)) rows.push(cell.replace(/`/g, ''));
+      } else if (inTable) {
+        break;
+      }
+    }
+    return rows.slice(1); // header
+  }
+
+  it('asks for the permission integer of the invite URL in SETUP.md', () => {
+    expect(BOT_PERMISSIONS).toBe(2815127992749072n);
+    expect(setup).toContain(`permissions=${BOT_PERMISSIONS}`);
+    expect(new URL(inviteUrl('1')).searchParams.get('permissions')).toBe('2815127992749072');
+  });
+
+  it('lists in discord:register the permissions of the SETUP.md table, in the same order', () => {
+    expect(BOT_PERMISSION_REASONS.map(([, name]) => name)).toEqual(
+      tableColumn('### Les permissions, et pourquoi chacune'),
+    );
+  });
+
+  it('requests the intents of the SETUP.md table, MessageContent being the only privileged one', () => {
+    expect(BOT_INTENT_REASONS.map(([, name]) => name)).toEqual(
+      tableColumn('### Intents : pourquoi un seul intent privilégié'),
+    );
+    expect(BOT_INTENTS).toEqual([
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.MessageContent,
+      GatewayIntentBits.GuildMessageReactions,
+      GatewayIntentBits.GuildMessagePolls,
+    ]);
+  });
+});
+
+describe('toIncomingMessage', () => {
+  const base = {
+    id: '1300000000000000002',
+    channelId: '55',
+    author: { id: '7', displayName: 'alice', bot: false },
+    member: { displayName: 'Alice la cuillère' },
+    content: 'Une cuillère plus grande',
+    createdAt: new Date('2026-12-09T12:00:00Z'),
+    editedAt: null,
+    attachments: new Map([['a', { url: 'https://cdn.discordapp.com/a.png' }]]),
+    poll: null,
+  };
+
+  it('keeps the reply target, the attachments and the thread parent', () => {
+    const thread = { isThread: () => true, parentId: '44' };
+    const message = {
+      ...base,
+      type: MessageType.Reply,
+      reference: { messageId: '1300000000000000001' },
+      channel: thread,
+    } as unknown as Message;
+    expect(toIncomingMessage(message)).toEqual({
+      id: '1300000000000000002',
+      channelId: '55',
+      threadParentId: '44',
+      author: { id: '7', name: 'Alice la cuillère', bot: false },
+      content: 'Une cuillère plus grande',
+      createdAt: '2026-12-09T12:00:00.000Z',
+      editedAt: null,
+      replyToId: '1300000000000000001',
+      attachments: ['https://cdn.discordapp.com/a.png'],
+      pollQuestion: null,
+      pollResultOf: null,
+    });
+  });
+
+  it('points a poll result message at its poll, and survives an uncached channel', () => {
+    const message = {
+      ...base,
+      member: null,
+      type: MessageType.PollResult,
+      reference: { messageId: '1300000000000000001' },
+      channel: null,
+    } as unknown as Message;
+    expect(toIncomingMessage(message)).toMatchObject({
+      threadParentId: null,
+      author: { name: 'alice' },
+      replyToId: null,
+      pollResultOf: '1300000000000000001',
+    });
+  });
+
+  it('sorts snowflakes numerically', () => {
+    expect(['10', '9', '100'].sort(compareSnowflakes)).toEqual(['9', '10', '100']);
   });
 });

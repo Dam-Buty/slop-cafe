@@ -32,7 +32,7 @@ const logger = createLogger(config.logLevel);
 for (const warning of warnings) logger.warn(warning);
 
 const services = createServices(config, logger);
-const { app, stats } = createApp(services);
+const { app, stats, discussions } = createApp(services);
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   logger.info(`slop-cafe listening on http://localhost:${info.port}`, {
@@ -45,6 +45,7 @@ let discord: DiscordModule | null = null;
 startDiscord(services, { stats })
   .then((module) => {
     discord = module;
+    discussions.setPollPublisher(module.polls);
   })
   .catch((error: unknown) => logger.error('Discord bot failed to start', { error }));
 

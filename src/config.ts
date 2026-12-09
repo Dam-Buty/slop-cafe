@@ -63,6 +63,11 @@ export interface Config {
   deployToken: string;
   /** `API_READ_TOKEN`: bearer token required by `GET /api/events`. */
   apiReadToken: string;
+  /**
+   * `AGENT_TOKEN`: bearer token of the agent API (`/api/slops/:slug/discussions`, `/polls`,
+   * `/decisions`). Separate from `API_READ_TOKEN`: it can publish polls.
+   */
+  agentToken: string;
   /** `DISCORD_INVITE_URL`: invite link shown on the landing page. */
   discordInviteUrl: string | null;
   discordBot: DiscordBotConfig | null;
@@ -150,6 +155,7 @@ export function loadConfig(env: Env = process.env): LoadedConfig {
   const sessionSecret = devSecret('SESSION_SECRET', randomBytes(32).toString('hex'), 32);
   const deployToken = devSecret('DEPLOY_TOKEN', 'dev-deploy-token', 16);
   const apiReadToken = devSecret('API_READ_TOKEN', 'dev-read-token', 16);
+  const agentToken = devSecret('AGENT_TOKEN', 'dev-agent-token', 16);
 
   // Discord
   const discordInviteUrl = get('DISCORD_INVITE_URL') ?? null;
@@ -226,6 +232,7 @@ export function loadConfig(env: Env = process.env): LoadedConfig {
       sessionSecret,
       deployToken,
       apiReadToken,
+      agentToken,
       discordInviteUrl,
       discordBot,
       discordOAuth,

@@ -149,14 +149,14 @@ describe('/slop new', () => {
       children.map((c) => [c.name, c.id]),
     );
 
-    const [premise] = discord.messagesIn(await channelId('put-out-the-sun', 'game-design'));
+    const [premise] = discord.messagesIn(await channelId('put-out-the-sun', 'gameplay'));
     expect(premise?.pinned).toBe(true);
     expect(premise?.message.content).toContain(
       '> Éteindre le soleil\n> en commençant par cracher dessus.',
     );
     expect(premise?.message.content).toContain('https://slop.test/play/put-out-the-sun');
 
-    expect(reply.content).toContain(`<#${await channelId('put-out-the-sun', 'game-design')}>`);
+    expect(reply.content).toContain(`<#${await channelId('put-out-the-sun', 'gameplay')}>`);
     expect(reply.content).toContain('adresse par défaut');
     expect(emitted).toEqual([{ name: 'slop.created', payload: { slop, channels: recorded } }]);
   });
@@ -165,7 +165,7 @@ describe('/slop new', () => {
     const automations = startAutomations(services, bot);
     await newSlop();
     await settle();
-    const [goals] = discord.messagesIn(await channelId('put-out-the-sun', 'playable-build'));
+    const [goals] = discord.messagesIn(await channelId('put-out-the-sun', 'last-build'));
     expect(goals?.message.embeds?.[0]?.description).toContain('premier build');
     automations.stop();
   });
@@ -352,11 +352,11 @@ describe('/leaderboard', () => {
 });
 
 describe('build announcement', () => {
-  it('posts link, short hash and notes in playable-build on build.deployed', async () => {
+  it('posts link, short hash and notes in last-build on build.deployed', async () => {
     const automations = startAutomations(services, bot);
     await newSlop();
     await settle();
-    const channel = await channelId('put-out-the-sun', 'playable-build');
+    const channel = await channelId('put-out-the-sun', 'last-build');
     const before = discord.messagesIn(channel).length;
 
     await services.bus.emit(
@@ -376,9 +376,9 @@ describe('build announcement', () => {
     automations.stop();
   });
 
-  it('logs and forgets a playable-build channel deleted by hand', async () => {
+  it('logs and forgets a last-build channel deleted by hand', async () => {
     await newSlop();
-    const channel = await channelId('put-out-the-sun', 'playable-build');
+    const channel = await channelId('put-out-the-sun', 'last-build');
     discord.deleteByHand(channel);
 
     await bot.announceBuild(await deploy('put-out-the-sun', 'abcdef1'));
@@ -390,14 +390,14 @@ describe('build announcement', () => {
       }),
     );
     const kinds = (await services.community.listChannels('put-out-the-sun')).map((c) => c.kind);
-    expect(kinds).not.toContain('playable-build');
+    expect(kinds).not.toContain('last-build');
 
     // Next time, the channel is known to be gone: a warning, no Discord call.
     await bot.announceBuild(await deploy('put-out-the-sun', 'abcdef2'));
     expect(logs).toContainEqual(
       expect.objectContaining({
         level: 'warn',
-        message: expect.stringContaining('No "playable-build" channel'),
+        message: expect.stringContaining('No "last-build" channel'),
       }),
     );
   });
@@ -409,7 +409,7 @@ describe('build announcement', () => {
       bot.announceBuild(await deploy('put-out-the-sun', 'abcdef1')),
     ).resolves.toBeUndefined();
     expect(logs).toContainEqual(
-      expect.objectContaining({ level: 'error', message: 'Could not post in "playable-build"' }),
+      expect.objectContaining({ level: 'error', message: 'Could not post in "last-build"' }),
     );
   });
 });
@@ -435,9 +435,9 @@ describe('community goals', () => {
 
     await bot.announceAllGoals();
 
-    expect(discord.messagesIn(await channelId('no-build', 'playable-build'))).toEqual([]);
-    expect(discord.messagesIn(await channelId('old', 'playable-build'))).toEqual([]);
-    const [message] = discord.messagesIn(await channelId('put-out-the-sun', 'playable-build'));
+    expect(discord.messagesIn(await channelId('no-build', 'last-build'))).toEqual([]);
+    expect(discord.messagesIn(await channelId('old', 'last-build'))).toEqual([]);
+    const [message] = discord.messagesIn(await channelId('put-out-the-sun', 'last-build'));
     const embed = message?.message.embeds?.[0];
     expect(embed?.title).toBe('Objectifs communautaires · Put Out The Sun');
     expect(embed?.fields).toEqual([
@@ -458,7 +458,7 @@ describe('community goals', () => {
     };
     const other = createSlopBot(services, { stats: failing }, discord);
     await other.announceAllGoals();
-    expect(discord.messagesIn(await channelId('a', 'playable-build'))).toHaveLength(1);
+    expect(discord.messagesIn(await channelId('a', 'last-build'))).toHaveLength(1);
     expect(logs).toContainEqual(
       expect.objectContaining({ level: 'error', message: 'Could not compute the goals' }),
     );

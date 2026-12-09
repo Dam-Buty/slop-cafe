@@ -8,7 +8,7 @@
 import { existsSync } from 'node:fs';
 import { REST, Routes } from 'discord.js';
 import { ConfigError, loadConfig } from '../config.js';
-import { BOT_PERMISSION_REASONS, COMMANDS, inviteUrl } from './commands.js';
+import { BOT_INTENT_REASONS, BOT_PERMISSION_REASONS, COMMANDS, inviteUrl } from './commands.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 
@@ -43,6 +43,8 @@ async function main(): Promise<number> {
   console.log(inviteUrl(bot.appId));
   console.log('\nPermissions requested:');
   for (const [, name, reason] of BOT_PERMISSION_REASONS) console.log(`  - ${name}: ${reason}`);
+  console.log('\nGateway intents (enable Message Content Intent in the Developer Portal):');
+  for (const [, name, reason] of BOT_INTENT_REASONS) console.log(`  - ${name}: ${reason}`);
   return 0;
 }
 
