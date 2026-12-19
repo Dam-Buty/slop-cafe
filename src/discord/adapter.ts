@@ -9,6 +9,8 @@
  * @module
  */
 
+import type { MessageAttachment } from '../contracts/discussions.js';
+
 /** One embed field. */
 export interface EmbedField {
   name: string;
@@ -62,7 +64,7 @@ export interface IncomingMessage {
   createdAt: string;
   editedAt: string | null;
   replyToId: string | null;
-  attachments: string[];
+  attachments: MessageAttachment[];
   /** Question of a native poll carried by the message, or null. */
   pollQuestion: string | null;
   /** For a poll results message (sent by Discord when a poll ends): the poll message id. */
@@ -165,6 +167,11 @@ export interface DiscordAdapter {
     after: string | null,
     limit: number,
   ): Promise<IncomingMessage[]>;
+  /**
+   * A fresh signed CDN URL of a message's attachment (Discord's links expire after about a day:
+   * reading the message again signs them anew). Null if the message or the attachment is gone.
+   */
+  attachmentUrl(channelId: string, messageId: string, attachmentId: string): Promise<string | null>;
   /** Ids of the threads of a channel, active and archived (public ones). */
   listThreads(channelId: string): Promise<string[]>;
 }

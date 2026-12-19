@@ -48,6 +48,7 @@ startDiscord(services, { stats, achievements })
   .then((module) => {
     discord = module;
     discussions.setPollPublisher(module.polls);
+    discussions.setAttachmentSource(module.attachments);
   })
   .catch((error: unknown) => logger.error('Discord bot failed to start', { error }));
 

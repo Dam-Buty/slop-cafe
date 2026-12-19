@@ -7,6 +7,7 @@
  */
 
 import { PermissionFlagsBits } from 'discord.js';
+import type { MessageAttachment } from '../contracts/discussions.js';
 import {
   type DiscordAdapter,
   type DiscordEventHandler,
@@ -126,7 +127,7 @@ export class FakeDiscord implements DiscordAdapter {
     channelId: string,
     author: FakeAuthor,
     content: string,
-    extra: { replyTo?: string; attachments?: string[] } = {},
+    extra: { replyTo?: string; attachments?: MessageAttachment[] } = {},
   ): Promise<IncomingMessage> {
     const message = this.record(channelId, {
       author: { id: author.id, name: author.name ?? `user-${author.id}`, bot: author.bot ?? false },
@@ -394,6 +395,19 @@ export class FakeDiscord implements DiscordAdapter {
         ...this.copy(m),
         reactions: (m.reactions ?? []).map((r) => ({ ...r, users: [...r.users] })),
       }));
+  }
+
+  async attachmentUrl(
+    channelId: string,
+    messageId: string,
+    attachmentId: string,
+  ): Promise<string | null> {
+    this.maybeFail('attachmentUrl');
+    const message = this.history.find((m) => m.id === messageId && m.channelId === channelId);
+    const attachment = message?.attachments.find((a) => a.id === attachmentId);
+    if (!attachment) return null;
+    // Signed anew at each read, like Discord's links.
+    return `https://cdn.discordapp.com/attachments/${channelId}/${attachment.id}/${attachment.filename}?ex=${this.ticks++}`;
   }
 
   async listThreads(channelId: string): Promise<string[]> {

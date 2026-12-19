@@ -2,7 +2,9 @@
  * The agent API (#27), every route behind `Authorization: Bearer <AGENT_TOKEN>`:
  * - `GET /api/slops/:slug/discussions`: messages and reactions, chronological, paginated;
  * - `GET /api/slops/:slug/polls`, `POST /api/slops/:slug/polls`, `POST …/polls/:id/end`;
- * - `GET /api/slops/:slug/decisions`.
+ * - `GET /api/slops/:slug/decisions`;
+ * - `GET /api/slops/:slug/attachments/:message/:attachment`: a file attached to a message,
+ *   downloaded from Discord at request time (its CDN links expire after about a day).
  *
  * No route posts anything but a poll: that is how "the agent only runs polls" is enforced.
  * @module
@@ -25,6 +27,7 @@ import {
   type Slop,
 } from '../contracts/community.js';
 import {
+  type AttachmentSource,
   type DiscussionStore,
   type MessageQuery,
   type NewPoll,
@@ -55,8 +58,12 @@ export interface DiscussionsRoutesDeps {
   discussions: DiscussionStore;
   /** `AGENT_TOKEN`. */
   agentToken: string;
+  /** `PUBLIC_URL`, for the attachments' download links. */
+  publicUrl: string;
   /** The bot, once connected; null while disabled or not started. */
   publisher: () => PollPublisher | null;
+  /** Same, for downloading attachments. */
+  attachments: () => AttachmentSource | null;
 }
 
 export function createDiscussionsRouter(deps: DiscussionsRoutesDeps): AppRouter {
@@ -68,6 +75,7 @@ export function createDiscussionsRouter(deps: DiscussionsRoutesDeps): AppRouter 
     '/api/slops/:slug/polls',
     '/api/slops/:slug/polls/*',
     '/api/slops/:slug/decisions',
+    '/api/slops/:slug/attachments/*',
   ]) {
     router.use(path, auth);
   }
@@ -104,7 +112,45 @@ export function createDiscussionsRouter(deps: DiscussionsRoutesDeps): AppRouter 
       query.since = new Date(since).toISOString();
     }
     if (q.cursor) query.cursor = q.cursor;
-    return c.json<DiscussionsResponse>(await discussions.listMessages(slop.id, query));
+    const page = await discussions.listMessages(slop.id, query);
+    const base = `${deps.publicUrl}/api/slops/${encodeURIComponent(slop.slug)}/attachments`;
+    return c.json<DiscussionsResponse>({
+      ...page,
+      messages: page.messages.map((message) => ({
+        ...message,
+        attachments: message.attachments.map((attachment) => ({
+          ...attachment,
+          url: `${base}/${message.id}/${attachment.id}`,
+        })),
+      })),
+    });
+  });
+
+  router.get('/api/slops/:slug/attachments/:message/:attachment', async (c) => {
+    const slop = await requireSlop(c.req.param('slug'));
+    const messageId = c.req.param('message');
+    const attachmentId = c.req.param('attachment');
+    const found = await discussions.getAttachment(slop.id, messageId, attachmentId);
+    if (!found) throw new NotFoundError('Attachment not found');
+    const source = deps.attachments();
+    if (!source) {
+      throw new ServiceUnavailableError(
+        'The Discord bot is not running: attachments are unavailable',
+      );
+    }
+    const download = await source.openAttachment(found.channel_id, messageId, attachmentId);
+    if (!download) throw new NotFoundError('Attachment no longer exists in Discord');
+    const { filename, content_type } = found.attachment;
+    const headers = new Headers({
+      'Content-Type': download.content_type ?? content_type ?? 'application/octet-stream',
+      'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      // Files written by members: never run as a page of this origin.
+      'Content-Security-Policy': 'sandbox',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    });
+    if (download.size !== null) headers.set('Content-Length', String(download.size));
+    return new Response(download.body, { headers });
   });
 
   router.get('/api/slops/:slug/polls', async (c) => {
