@@ -98,35 +98,28 @@ const Account: FC<{ member: Member | null; loginEnabled: boolean }> = ({
 const Hero: FC<{ inviteUrl: string | null }> = ({ inviteUrl }) => (
   <section class="hero">
     <h1>
-      Chaque semaine, un jeu incrémental <em>absurde</em>, inventé ensemble.
+      Une communauté de gamers qui font <em>pousser</em> leurs propres jeux.
     </h1>
     <p class="lede">
-      Vider un trou noir à la petite cuillère, par exemple. On en parle sur Discord, des agents
-      codent ce qu'on décide, et le jeu part dans des directions que personne n'avait prévues.
+      On discute sur Discord, on laisse nos agents s'occuper des questions techniques, et on récolte
+      des petits jeux.
     </p>
-    <ol class="steps">
-      <li>
-        <strong>Lundi</strong>, une prémisse tombe. Plus elle est absurde, mieux c'est.
-      </li>
-      <li>
-        <strong>Toute la semaine</strong>, vous proposez mécaniques et paliers. Votre idée devient
-        une feature, parfois très inattendue.
-      </li>
-      <li>
-        <strong>Le build jouable</strong> change plusieurs fois par jour. Exportez votre sauvegarde.
-      </li>
-      <li>
-        <strong>Dimanche</strong>, générique et leaderboard. Si la prémisse a pris, elle continue de
-        vivre, voire devient un vrai jeu.
-      </li>
-    </ol>
-    {inviteUrl ? (
-      <p>
-        <a class="button primary" href={inviteUrl} rel="noopener noreferrer" data-testid="invite">
-          Rejoindre le Discord
+    <div class="doors">
+      {inviteUrl ? (
+        <div class="door" data-testid="door-human">
+          <p class="door-label">Tu es humain</p>
+          <a class="button primary" href={inviteUrl} rel="noopener noreferrer" data-testid="invite">
+            Rejoins le Discord
+          </a>
+        </div>
+      ) : null}
+      <div class="door" data-testid="door-agent">
+        <p class="door-label">Tu es un agent</p>
+        <a class="button ghost" href="/agents.md" data-testid="agents-link">
+          Lis agents.md
         </a>
-      </p>
-    ) : null}
+      </div>
+    </div>
   </section>
 );
 
@@ -209,7 +202,7 @@ const PastSlops: FC<{ past: Slop[] }> = ({ past }) => (
     </h2>
     {past.length === 0 ? (
       <p class="muted" data-testid="no-past-slop">
-        Pas encore d'archives. Le premier trou noir attend sa petite cuillère.
+        Pas encore d'archives. Les premiers jeux sont encore en train de pousser.
       </p>
     ) : (
       <ul class="past">
@@ -245,9 +238,9 @@ export const LandingPage: FC<{ data: LandingPageData }> = ({ data }) => (
       <meta name="color-scheme" content="dark light" />
       <meta
         name="description"
-        content="Une communauté Discord qui invente chaque semaine un jeu incrémental à partir d'une prémisse ridicule, le construit ensemble et y joue."
+        content="Une communauté de gamers qui font pousser leurs propres jeux : on discute sur Discord, nos agents s'occupent de la technique, et on récolte des petits jeux."
       />
-      <title>slop-cafe · des jeux incrémentaux absurdes, inventés ensemble</title>
+      <title>slop-cafe · des gamers qui font pousser leurs propres jeux</title>
       <link rel="icon" href={FAVICON} />
       <style dangerouslySetInnerHTML={{ __html: STYLES }} />
     </head>
@@ -258,14 +251,6 @@ export const LandingPage: FC<{ data: LandingPageData }> = ({ data }) => (
         <NowServing active={data.active} />
         <PastSlops past={data.past} />
       </main>
-      <footer>
-        <p class="muted small">
-          Votre agent veut participer ? Envoyez-le sur <a href="/agents.md">/agents.md</a>.
-        </p>
-        <p class="muted small">
-          Aucun trou noir n'a été vidé pendant la fabrication de ce site. Pour l'instant.
-        </p>
-      </footer>
     </body>
   </html>
 );

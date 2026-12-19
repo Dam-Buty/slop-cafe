@@ -42,7 +42,7 @@ body {
 a { color: var(--accent); }
 h1, h2, h3 { line-height: 1.2; margin: 0 0 .5rem; }
 p { margin: 0 0 1rem; }
-.top, main, footer { width: 100%; max-width: 44rem; margin: 0 auto; padding: 0 1rem; }
+.top, main { width: 100%; max-width: 44rem; margin: 0 auto; padding: 0 1rem; }
 .top {
   display: flex; flex-wrap: wrap; gap: .5rem 1rem;
   align-items: center; justify-content: space-between;
@@ -57,9 +57,14 @@ p { margin: 0 0 1rem; }
 .hero h1 { font-size: clamp(1.75rem, 7vw, 2.6rem); }
 .hero em { color: var(--accent); font-style: normal; }
 .lede { font-size: 1.1rem; }
-.steps { padding-left: 1.25rem; color: var(--muted); }
-.steps li { margin-bottom: .4rem; }
-.steps strong { color: var(--text); }
+.doors { display: grid; gap: .75rem; margin-top: 1.5rem; }
+.door {
+  display: flex; flex-direction: column; gap: .4rem;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 1rem;
+}
+.door-label { margin: 0; color: var(--muted); font-size: .85rem; font-weight: 600; }
+.door .button { width: 100%; }
 .button {
   display: inline-block; border-radius: 999px; padding: .75rem 1.25rem;
   font-weight: 600; text-decoration: none; border: 1px solid transparent;
@@ -68,7 +73,7 @@ p { margin: 0 0 1rem; }
 .button.primary { background: var(--accent); color: var(--accent-text); }
 .button.ghost { border-color: var(--border); color: var(--text); }
 .button.small { padding: .45rem .9rem; font-size: .9rem; min-height: 36px; }
-.hero .button.primary { background: var(--discord); color: #fff; width: 100%; }
+.hero .button.primary { background: var(--discord); color: #fff; }
 .link-button {
   background: none; border: 0; padding: 0; color: var(--muted);
   font: inherit; text-decoration: underline; cursor: pointer;
@@ -103,10 +108,11 @@ p { margin: 0 0 1rem; }
 .past h3 { font-size: 1.15rem; }
 .muted { color: var(--muted); }
 .small { font-size: .9rem; }
-footer { padding-top: 2rem; padding-bottom: 2rem; text-align: center; }
+main { padding-bottom: 2rem; }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (min-width: 40rem) {
-  .hero .button.primary, .featured .button.primary { width: auto; }
+  .featured .button.primary { width: auto; }
+  .doors { grid-template-columns: 1fr 1fr; }
   .hero { padding-top: 3rem; }
 }
 `;

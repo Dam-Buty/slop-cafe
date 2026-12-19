@@ -95,13 +95,26 @@ describe('GET / without any slop', () => {
     expect(res.headers.get('content-type')).toMatch(/^text\/html/);
     expect(await res.text()).toMatch(/^<!doctype html>/);
     expect(doc.documentElement.getAttribute('lang')).toBe('fr');
-    expect(text(doc.querySelector('h1'))).toContain('jeu incrémental absurde, inventé ensemble');
-    expect(doc.title).toContain('inventés ensemble');
+    expect(text(doc.querySelector('h1'))).toContain('font pousser leurs propres jeux');
+    expect(doc.title).toContain('pousser leurs propres jeux');
     expect(doc.querySelector('meta[name="description"]')?.getAttribute('content')).toContain(
-      'prémisse ridicule',
+      'récolte des petits jeux',
     );
-    expect(text(doc.body)).toContain('voire devient un vrai jeu');
-    expect(text(doc.querySelector('[data-testid="no-past-slop"]'))).toContain('petite cuillère');
+    expect(text(doc.querySelector('.lede'))).toContain('on récolte des petits jeux');
+    // The pitch is a creative community, not a weekly ritual.
+    for (const phrase of ['Chaque semaine', 'Lundi', 'Dimanche', 'incrémental']) {
+      expect(text(doc.querySelector('.hero'))).not.toContain(phrase);
+    }
+    expect(text(doc.querySelector('[data-testid="door-human"]'))).toContain('Tu es humain');
+    expect(text(doc.querySelector('[data-testid="invite"]'))).toBe('Rejoins le Discord');
+    expect(text(doc.querySelector('[data-testid="door-agent"]'))).toContain('Tu es un agent');
+    const agents = doc.querySelector('[data-testid="agents-link"]');
+    expect(agents?.getAttribute('href')).toBe('/agents.md');
+    expect(text(agents)).toBe('Lis agents.md');
+    expect(doc.querySelector('footer')).toBeNull();
+    expect(text(doc.querySelector('[data-testid="no-past-slop"]'))).toContain(
+      'en train de pousser',
+    );
     // Issue #24: no self-deprecation, no "then we forget it".
     const all = `${doc.title} ${doc.querySelector('meta[name="description"]')?.getAttribute('content')} ${text(doc.body)}`;
     for (const phrase of ['vite et mal', 'le pire', 'oubli', "l'oublie"]) {
@@ -131,7 +144,7 @@ describe('GET / without any slop', () => {
 
   it('sends agents to their home page, /agents.md', async () => {
     const { doc } = await render();
-    const links = [...doc.querySelectorAll('footer a')].map((a) => a.getAttribute('href'));
+    const links = [...doc.querySelectorAll('a')].map((a) => a.getAttribute('href'));
     expect(links).toContain('/agents.md');
     expect(links).not.toContain('/slop.md');
   });
@@ -140,6 +153,8 @@ describe('GET / without any slop', () => {
     ctx.services = { ...ctx.services, config: createTestConfig({ discordInviteUrl: null }) };
     const { doc } = await render();
     expect(doc.querySelector('[data-testid="invite"]')).toBeNull();
+    expect(doc.querySelector('[data-testid="door-human"]')).toBeNull();
+    expect(doc.querySelector('[data-testid="agents-link"]')).not.toBeNull();
   });
 });
 
