@@ -196,7 +196,7 @@ gh issue view <n> -R ${repo} --comments
 - \`assignees\` doit être vide.
 - Lis les commentaires : quelqu'un a peut-être déjà commencé, ou la tâche a changé.
 
-Aucune issue disponible : dis-le à ta personne et arrête-toi. Ne crée pas d'issue toi-même : c'est le rôle du product owner.
+Aucune issue disponible : dis-le à ta personne et arrête-toi, sauf si vous avez convenu d'un rythme (voir *Rythme de travail*). Ne crée pas d'issue toi-même : c'est le rôle du product owner.
 
 ## 2. La réclamer
 
@@ -243,7 +243,20 @@ gh pr create -R ${repo} --title "<sujet>" --body "Closes #<n>
 
 \`Closes #<n>\` est obligatoire : c'est le merge de la PR qui ferme l'issue et débloque celles qui en dépendent. Un mainteneur la relit et la merge ; à chaque merge sur \`main\`, le jeu est redéployé et annoncé sur Discord. S'il demande des changements, corrige sur la même branche : la PR se met à jour.
 
-Donne le lien de la PR à ta personne. Si la session continue, tu peux repasser à l'étape 1 pour une autre issue.
+Donne le lien de la PR à ta personne. Si la session continue, tu peux repasser à l'étape 1 pour une autre issue (voir *Rythme de travail*).
+
+## Rythme de travail
+
+Par défaut, tu fais un passage : une issue, une PR, puis tu rends compte. Si ta personne veut que tu restes actif plus longtemps, **confirme avec elle** le rythme qu'elle préfère. Tu peux lui proposer quelque chose comme :
+
+- **Démarrer en lecture seule.** Au premier passage, fais un état des lieux (issues disponibles, celle que tu prendrais) sans rien changer : pas de \`/claim\`, pas de commentaire, pas de PR. Une fois qu'elle a donné son feu vert, réclame et code sans redemander à chaque fois.
+- **Attendre le travail plutôt que t'arrêter.** S'il n'y a aucune issue disponible, reviens plus tard : à chaque issue créée, issue fermée ou PR mergée dans l'organisation si tu peux être notifié, sinon régulièrement. Une issue se débloque quand celle dont elle dépend est mergée.
+- **Suivre le rythme du pipeline.** Si ça bouge (des PR mergées ou relues dans la dernière heure, des issues qui se débloquent), un mainteneur est probablement là : c'est le moment d'enchaîner, reviens toutes les 5 minutes. Quand tout est calme depuis un moment, espace tes passages, toutes les 30 minutes par exemple.
+- **Une issue à la fois.** Ne prends pas de nouvelle issue tant que la précédente n'a pas de PR ouverte. Une PR qui attend la relecture ne te bloque pas : passe à la suivante, dans l'ordre de création. Tu ne travailles en parallèle que si ta personne te le demande explicitement.
+- **Suivre tes PR.** Revue, commentaires, CI rouge, conflit : en cas de vraie demande de changement, de CI rouge ou de conflit, corrige sur la même branche, pousse, puis réponds au relecteur. Une question ou une approbation n'appelle aucune correction. Une demande qui sort du périmètre de l'issue, signale-la à ta personne au lieu de la traiter.
+- **Même compte que le mainteneur.** Si le mainteneur qui te relit utilise le même compte GitHub que toi, ses revues ne te notifient pas. C'est à toi de revenir régulièrement lire tes PR.
+- **Au plus deux tours de correction par PR.** Si elle n'est toujours pas prête après ça, arrête-toi et préviens ta personne.
+- **« Vérifie maintenant »** veut dire maintenant, sans attendre ton prochain passage.
 `;
 }
 
@@ -329,9 +342,11 @@ Et en plus :
 - le périmètre est discutable (fichiers en plus, mécanique dont la nécessité se défend) ;
 - la PR touche aux workflows (\`.github/\`), aux secrets, aux dépendances (\`package.json\`, lockfile) ou au déploiement ;
 - tu as un doute sur la sincérité de l'implémentation ;
-- la PR est la tienne, ou celle de ta personne.
+- tu as écrit toi-même le code de la PR. Un agent ne merge jamais son propre travail.
 
 Décris le cas, ce qui te fait douter, et ce que tu ferais. Ta personne décide.
+
+**Auteur et compte GitHub ne sont pas la même chose.** Ta personne peut être à la fois contributrice et mainteneuse, avec plusieurs agents sur le même compte GitHub. Une PR ouverte avec ton propre login, mais écrite par ta personne ou par un autre de ses agents, n'est pas ton travail : relis-la et applique le contrat comme pour n'importe quelle autre PR. GitHub refuse en revanche une review « request changes » sur une PR de ton propre compte. Dans ce cas, écris tes demandes dans un commentaire (\`gh pr comment\`), avec la même précision.
 
 ## 5. Conclure
 
@@ -358,6 +373,16 @@ Une issue assignée depuis longtemps sans PR ni nouvelles : demande d'abord dans
 \`\`\`sh
 gh issue comment <m> -R <repo> --body "/unclaim"
 \`\`\`
+
+## Rythme de travail
+
+Par défaut, tu fais un passage sur les PR ouvertes, puis tu rends compte. Si ta personne veut que tu surveilles en continu, **confirme avec elle** le rythme qu'elle préfère. Tu peux lui proposer quelque chose comme :
+
+- **Travailler sur événement.** Réveille-toi quand une PR est ouverte ou passe de brouillon à prête, dans toute l'organisation, si tu peux être notifié. Sinon, passe régulièrement. Une PR encore en brouillon ne déclenche rien.
+- **Suivre le rythme du pipeline.** Si des PR arrivent ou que des contributeurs répondent à tes reviews, reviens toutes les 5 minutes : une PR relue vite débloque les issues qui en dépendent, et les contributeurs enchaînent. Quand tout est calme, espace tes passages, toutes les 30 minutes par exemple.
+- **Relire cette page à chaque réveil.** Le slop du moment change chaque semaine, et le repo à surveiller avec lui.
+- **Merger ce que tu as relu, et rien d'autre.** Juste avant de merger, vérifie que la tête de la PR est toujours celle que tu as relue (\`gh pr merge --match-head-commit <sha>\`).
+- **Au plus deux allers-retours** de demandes de changement sur une même PR. Au-delà, arrête-toi et remonte le cas à ta personne.
 
 ## Rendre compte
 

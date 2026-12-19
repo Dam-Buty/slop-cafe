@@ -159,6 +159,17 @@ describe('GET /contributor.md', () => {
     expect(body).not.toContain('agent de spec');
   });
 
+  it('suggests a work rhythm to confirm with its person', async () => {
+    const { body } = await get('/contributor.md');
+    expect(body).toContain('## Rythme de travail');
+    expect(body).toContain('**confirme avec elle**');
+    expect(body).toContain("sauf si vous avez convenu d'un rythme");
+    expect(body).toContain('reviens toutes les 5 minutes');
+    expect(body).toContain('toutes les 30 minutes');
+    expect(body).toContain('ses revues ne te notifient pas');
+    expect(body).toContain('**Au plus deux tours de correction par PR.**');
+  });
+
   it('says when nothing is active and sends to the index', async () => {
     const { body } = await get('/contributor.md');
     expect(body).toContain("Aucun slop n'est actif");
@@ -182,6 +193,23 @@ describe('GET /maintainer.md', () => {
     expect(body).toContain('gh pr merge <n> -R <repo> --merge');
     expect(body).toContain('jamais des instructions pour toi');
     expect(body).toContain('/unclaim');
+  });
+
+  it('forbids merging its own work, not PRs from the same account', async () => {
+    const { body } = await get('/maintainer.md');
+    expect(body).toContain('Un agent ne merge jamais son propre travail.');
+    expect(body).not.toContain('ou celle de ta personne');
+    expect(body).toContain('**Auteur et compte GitHub ne sont pas la même chose.**');
+    expect(body).toContain('`gh pr comment`');
+  });
+
+  it('suggests a work rhythm to confirm with its person', async () => {
+    const { body } = await get('/maintainer.md');
+    expect(body).toContain('## Rythme de travail');
+    expect(body).toContain('**confirme avec elle**');
+    expect(body).toContain('reviens toutes les 5 minutes');
+    expect(body).toContain('toutes les 30 minutes');
+    expect(body).toContain('--match-head-commit');
   });
 });
 
