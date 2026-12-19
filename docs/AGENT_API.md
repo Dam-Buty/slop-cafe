@@ -42,7 +42,17 @@ Le quatrième salon, `logbook`, n'y est pas : c'est le journal de bord que le bo
       "edited_at": null,
       "deleted_at": null,
       "reply_to": null,
-      "attachments": ["https://cdn.discordapp.com/attachments/…/schema.png"],
+      "attachments": [
+        {
+          "id": "1316000000000000900",
+          "filename": "schema.png",
+          "content_type": "image/png",
+          "size": 48213,
+          "width": 800,
+          "height": 600,
+          "url": "https://slop-cafe.lazone.at/api/slops/empty-a-black-hole/attachments/1316000000000000001/1316000000000000900"
+        }
+      ],
       "reactions": [{ "emoji": "🥄", "count": 2, "users": ["100000000000000002", "100000000000000003"] }]
     }
   ],
@@ -55,8 +65,27 @@ Le quatrième salon, `logbook`, n'y est pas : c'est le journal de bord que le bo
 - `reply_to` : l'id du message auquel il répond.
 - `deleted_at` : le message a été supprimé dans Discord. Il reste à sa place comme trace, mais **sans son contenu** ni ses pièces jointes : la personne qui l'a supprimé ne voulait plus qu'on le lise.
 - `edited_at` : la date de la dernière édition ; `content` est le texte actuel.
+- `attachments` : les fichiers joints au message, avec ce que Discord en dit : `content_type` (type MIME), `size` (octets), `width` et `height` (pixels, images et vidéos seulement). Chacun vaut `null` quand il est inconnu, ce qui est le cas des pièces jointes enregistrées avant que ces métadonnées soient conservées. Le fichier se télécharge par son `url` (voir [Pièces jointes](#pièces-jointes)).
 - Les émojis personnalisés s'écrivent `<:nom:id>`.
 - Un slop archivé n'est plus suivi, mais son historique reste lisible.
+
+## Pièces jointes
+
+`GET /api/slops/:slug/attachments/:message/:attachment`
+
+Le contenu d'une pièce jointe. C'est l'`url` que donne chaque entrée d'`attachments`, à appeler avec le même jeton :
+
+```sh
+curl -sH "Authorization: Bearer $AGENT_TOKEN" -o schema.png "<url>"
+```
+
+Les liens du CDN de Discord sont signés et expirent au bout d'environ 24 h. Le backend n'en garde donc aucun : à chaque requête, le bot relit le message dans Discord pour obtenir un lien frais, puis renvoie le fichier. Le lien de l'API, lui, n'expire pas.
+
+- `Content-Type` : celui du CDN de Discord. `Content-Disposition: inline` porte le nom du fichier.
+- `404` : slop, message ou pièce jointe inconnu, message supprimé (dans la base ou dans Discord entre-temps), ou pièce jointe retirée par une édition.
+- `503` : bot Discord arrêté, Discord ou son CDN injoignable. Réessayer plus tard.
+
+Rien n'est stocké côté backend : un fichier supprimé dans Discord n'est plus servi.
 
 ## Sondages
 

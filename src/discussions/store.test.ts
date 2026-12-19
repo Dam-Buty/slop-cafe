@@ -3,12 +3,26 @@ import type { MessageInput } from '../contracts/discussions.js';
 import { ValidationError } from '../contracts/errors.js';
 import { openDatabases, runMigrations } from '../db.js';
 import { createDiscussionStore, decide } from './index.js';
+import { parseAttachments } from './store.js';
 
 function store() {
+  return storeWithDb().store;
+}
+
+function storeWithDb() {
   const db = openDatabases(':memory:');
   runMigrations(db);
-  return createDiscussionStore(db.community);
+  return { store: createDiscussionStore(db.community), db: db.community };
 }
+
+const SCHEMA = {
+  id: '900',
+  filename: 'schema.png',
+  content_type: 'image/png',
+  size: 2048,
+  width: 640,
+  height: 480,
+};
 
 function message(id: string, created_at: string, extra: Partial<MessageInput> = {}): MessageInput {
   return {
@@ -81,7 +95,18 @@ describe('SqliteDiscussionStore', () => {
   it('keeps a deleted message as a trace and ignores later edits of it', async () => {
     const s = store();
     await s.upsertMessage(
-      message('1', '2026-12-09T12:00:00.000Z', { attachments: ['https://x/a.png'] }),
+      message('1', '2026-12-09T12:00:00.000Z', {
+        attachments: [
+          {
+            id: '900',
+            filename: 'schema.png',
+            content_type: 'image/png',
+            size: 2048,
+            width: 640,
+            height: 480,
+          },
+        ],
+      }),
     );
     await s.addReaction('1', '👍', 'u2');
     expect(await s.markMessageDeleted('1', '2026-12-09T13:00:00.000Z')).toBe(true);
@@ -94,5 +119,45 @@ describe('SqliteDiscussionStore', () => {
     });
     expect(await s.markMessageDeleted('unknown', '2026-12-09T13:00:00.000Z')).toBe(false);
     expect(await s.addReaction('unknown', '👍', 'u2')).toBe(false);
+  });
+});
+
+describe('attachments', () => {
+  it('finds an attachment of a live message of the slop, with the channel to read it from', async () => {
+    const s = store();
+    await s.upsertMessage(message('1', '2026-12-09T12:00:00.000Z', { attachments: [SCHEMA] }));
+    await s.upsertMessage(
+      message('2', '2026-12-09T12:01:00.000Z', { thread_id: 't1', attachments: [SCHEMA] }),
+    );
+    expect(await s.getAttachment(1, '1', '900')).toEqual({ channel_id: 'c1', attachment: SCHEMA });
+    expect(await s.getAttachment(1, '2', '900')).toEqual({ channel_id: 't1', attachment: SCHEMA });
+    expect(await s.getAttachment(2, '1', '900')).toBeNull();
+    expect(await s.getAttachment(1, '1', '901')).toBeNull();
+    expect(await s.getAttachment(1, 'unknown', '900')).toBeNull();
+    await s.markMessageDeleted('1', '2026-12-09T13:00:00.000Z');
+    expect(await s.getAttachment(1, '1', '900')).toBeNull();
+  });
+
+  it('reads the bare URLs stored before the metadata was kept', async () => {
+    const { store: s, db } = storeWithDb();
+    await s.upsertMessage(message('1', '2026-12-09T12:00:00.000Z'));
+    db.prepare('UPDATE discussion_messages SET attachments = ? WHERE id = ?').run(
+      JSON.stringify([
+        'https://cdn.discordapp.com/attachments/111/900/plan%20B.png?ex=1&is=2&hm=3',
+        'https://example.com/not-discord',
+      ]),
+      '1',
+    );
+    const legacy = {
+      id: '900',
+      filename: 'plan B.png',
+      content_type: null,
+      size: null,
+      width: null,
+      height: null,
+    };
+    expect((await s.listMessages(1, { limit: 10 })).messages[0]?.attachments).toEqual([legacy]);
+    expect(await s.getAttachment(1, '1', '900')).toEqual({ channel_id: 'c1', attachment: legacy });
+    expect(parseAttachments('[]')).toEqual([]);
   });
 });

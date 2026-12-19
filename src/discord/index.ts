@@ -40,7 +40,7 @@ export async function startDiscord(services: Services, deps: DiscordDeps): Promi
   const settings = services.config.discordBot;
   if (!settings) {
     logger.warn('Discord bot disabled (not configured)');
-    return { polls: null, stop: async () => {} };
+    return { polls: null, attachments: null, stop: async () => {} };
   }
 
   const client = createClient();
@@ -84,6 +84,7 @@ export async function startDiscord(services: Services, deps: DiscordDeps): Promi
 
   return {
     polls: tracker,
+    attachments: tracker,
     async stop() {
       automations.stop();
       clearInterval(sweep);
@@ -96,7 +97,7 @@ export async function startDiscord(services: Services, deps: DiscordDeps): Promi
 export function createSlopTracker(
   services: Services,
   adapter: DiscordAdapter,
-  options: { now?: () => Date } = {},
+  options: { now?: () => Date; fetch?: typeof fetch } = {},
 ): SlopTracker {
   return new SlopTracker({
     ...options,

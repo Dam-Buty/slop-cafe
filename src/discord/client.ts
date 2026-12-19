@@ -271,6 +271,21 @@ export class DiscordJsAdapter implements DiscordAdapter {
     return result;
   }
 
+  async attachmentUrl(
+    channelId: string,
+    messageId: string,
+    attachmentId: string,
+  ): Promise<string | null> {
+    let message: Message;
+    try {
+      message = await this.message(channelId, messageId);
+    } catch (error) {
+      if (error instanceof MissingChannelError) return null;
+      throw error;
+    }
+    return message.attachments.get(attachmentId)?.url ?? null;
+  }
+
   async listThreads(channelId: string): Promise<string[]> {
     const channel = await this.guildChannel(channelId);
     if (channel.type !== ChannelType.GuildText) return [];
@@ -465,7 +480,14 @@ export function toIncomingMessage(
     createdAt: message.createdAt.toISOString(),
     editedAt: message.editedAt?.toISOString() ?? null,
     replyToId: message.type === MessageType.Reply ? reference : null,
-    attachments: [...message.attachments.values()].map((a) => a.url),
+    attachments: [...message.attachments.values()].map((a) => ({
+      id: a.id,
+      filename: a.name,
+      content_type: a.contentType,
+      size: a.size,
+      width: a.width,
+      height: a.height,
+    })),
     pollQuestion: message.poll?.question.text ?? null,
     pollResultOf: message.type === MessageType.PollResult ? reference : null,
   };

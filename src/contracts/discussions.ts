@@ -45,6 +45,29 @@ export interface MessageReaction {
   users: string[];
 }
 
+/** A file attached to a message, as Discord describes it. */
+export interface MessageAttachment {
+  /** Discord attachment id. */
+  id: string;
+  filename: string;
+  /** MIME type (`image/png`…), or null when Discord did not give one. */
+  content_type: string | null;
+  /** Bytes, or null when unknown. */
+  size: number | null;
+  /** Pixels, for images and videos; null otherwise or when unknown. */
+  width: number | null;
+  height: number | null;
+}
+
+/**
+ * An attachment as served to the agent: its metadata, and `url`, a stable link to download it
+ * through the backend (`GET /api/slops/:slug/attachments/:message/:attachment`, Bearer
+ * `AGENT_TOKEN`). Discord's own CDN links expire after about a day; this one does not.
+ */
+export interface DiscussionAttachment extends MessageAttachment {
+  url: string;
+}
+
 /** A message of a slop channel, as stored and served to the agent. */
 export interface DiscussionMessage {
   /** Discord message id. */
@@ -62,8 +85,8 @@ export interface DiscussionMessage {
   deleted_at: string | null;
   /** Id of the message it replies to, or null. */
   reply_to: string | null;
-  /** Attachment URLs. */
-  attachments: string[];
+  /** Files attached to the message. Empty once the message is deleted. */
+  attachments: DiscussionAttachment[];
   reactions: MessageReaction[];
 }
 
@@ -80,7 +103,7 @@ export interface MessageInput {
   created_at: string;
   edited_at: string | null;
   reply_to: string | null;
-  attachments: string[];
+  attachments: MessageAttachment[];
 }
 
 /** Query of {@link DiscussionStore.listMessages}. */
@@ -91,6 +114,18 @@ export interface MessageQuery {
   /** Opaque cursor returned as `next_cursor` by the previous page. */
   cursor?: string;
   limit: number;
+}
+
+/** A message as the store returns it: attachments without their download link. */
+export type StoredMessage = Omit<DiscussionMessage, 'attachments'> & {
+  attachments: MessageAttachment[];
+};
+
+/** One page of messages as the store returns it, in chronological order. */
+export interface StoredMessagePage {
+  messages: StoredMessage[];
+  /** Pass it as `cursor` to get the next page; null on the last page. */
+  next_cursor: string | null;
 }
 
 /** One page of messages, in chronological order. */
@@ -201,7 +236,17 @@ export interface DiscussionStore {
    */
   lastMessageId(channelOrThreadId: string): Promise<string | null>;
   /** Messages of a slop, chronological. Rejects with `ValidationError` on a bad cursor. */
-  listMessages(slopId: number, query: MessageQuery): Promise<MessagePage>;
+  listMessages(slopId: number, query: MessageQuery): Promise<StoredMessagePage>;
+  /**
+   * An attachment of a message of the slop, with the Discord channel to read the message from (the
+   * thread, for a thread message). Null if the message is unknown, of another slop, deleted, or
+   * has no such attachment.
+   */
+  getAttachment(
+    slopId: number,
+    messageId: string,
+    attachmentId: string,
+  ): Promise<{ channel_id: string; attachment: MessageAttachment } | null>;
 
   createPoll(input: PollInput): Promise<Poll>;
   getPoll(id: string): Promise<(Poll & { slop_id: number; channel_id: string }) | null>;
@@ -233,4 +278,29 @@ export interface PollPublisher {
   createPoll(slug: string, input: NewPoll): Promise<Poll>;
   /** Ends a poll early. Its decision is recorded once Discord has finalized the count. */
   endPoll(slug: string, pollId: string): Promise<Poll>;
+}
+
+/** The bytes of an attachment, downloaded from Discord. */
+export interface AttachmentDownload {
+  body: ReadableStream<Uint8Array>;
+  /** As sent by Discord's CDN, or null. */
+  content_type: string | null;
+  /** Bytes, or null when the CDN did not say. */
+  size: number | null;
+}
+
+/**
+ * Downloads attachments from Discord. Implemented by the Discord module, which reads the
+ * message again to get a fresh signed CDN link; absent while the bot is disabled.
+ */
+export interface AttachmentSource {
+  /**
+   * Resolves null if the message or the attachment is gone from Discord. Rejects with
+   * `ServiceUnavailableError` when Discord or its CDN is unreachable.
+   */
+  openAttachment(
+    channelId: string,
+    messageId: string,
+    attachmentId: string,
+  ): Promise<AttachmentDownload | null>;
 }

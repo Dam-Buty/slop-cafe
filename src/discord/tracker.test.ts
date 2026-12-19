@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CHANNEL_KINDS, type ChannelKind, type Slop } from '../contracts/community.js';
-import type { DiscussionMessage } from '../contracts/discussions.js';
+import type { StoredMessage } from '../contracts/discussions.js';
 import { ConflictError, NotFoundError } from '../contracts/errors.js';
 import type { Services } from '../contracts/modules.js';
 import { createTestConfig, createTestServices } from '../testing/index.js';
@@ -69,12 +69,21 @@ async function channelId(kind: ChannelKind, slug = SLUG): Promise<string> {
   return channel.discord_channel_id;
 }
 
-async function messages(slug = SLUG): Promise<DiscussionMessage[]> {
+const SCHEMA = {
+  id: '900',
+  filename: 'schema.png',
+  content_type: 'image/png',
+  size: 2048,
+  width: 640,
+  height: 480,
+};
+
+async function messages(slug = SLUG): Promise<StoredMessage[]> {
   const slop = (await services.community.getSlop(slug)) as Slop;
   return (await services.discussions.listMessages(slop.id, { limit: 200 })).messages;
 }
 
-async function userMessages(slug = SLUG): Promise<DiscussionMessage[]> {
+async function userMessages(slug = SLUG): Promise<StoredMessage[]> {
   return (await messages(slug)).filter((m) => !m.author.bot);
 }
 
@@ -119,9 +128,7 @@ describe('ingestion', () => {
       gameDesign,
       ALICE,
       'Et si la cuillère pouvait être améliorée ?',
-      {
-        attachments: ['https://cdn.discordapp.com/a.png'],
-      },
+      { attachments: [SCHEMA] },
     );
     await discord.post(gameDesign, BOB, 'Cuillère en titane, palier 3.', { replyTo: first.id });
     const thread = discord.createThread(await channelId('last-build'));
@@ -134,7 +141,7 @@ describe('ingestion', () => {
         thread_id: null,
         author: { id: ALICE.id, name: 'Alice', bot: false },
         content: 'Et si la cuillère pouvait être améliorée ?',
-        attachments: ['https://cdn.discordapp.com/a.png'],
+        attachments: [SCHEMA],
         reply_to: null,
         edited_at: null,
         deleted_at: null,

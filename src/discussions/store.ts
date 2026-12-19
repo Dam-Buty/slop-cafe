@@ -9,15 +9,16 @@ import type { ChannelKind } from '../contracts/community.js';
 import type {
   Decision,
   DecisionOutcome,
-  DiscussionMessage,
   DiscussionStore,
   FinalPollResults,
+  MessageAttachment,
   MessageInput,
-  MessagePage,
   MessageQuery,
   MessageReaction,
   Poll,
   PollInput,
+  StoredMessage,
+  StoredMessagePage,
 } from '../contracts/discussions.js';
 import { ValidationError } from '../contracts/errors.js';
 
@@ -184,7 +185,7 @@ export class SqliteDiscussionStore implements DiscussionStore {
     return row?.id ?? null;
   }
 
-  async listMessages(slopId: number, query: MessageQuery): Promise<MessagePage> {
+  async listMessages(slopId: number, query: MessageQuery): Promise<StoredMessagePage> {
     const after = query.cursor === undefined ? null : decodeCursor(query.cursor);
     const rows = this.db
       .prepare<unknown[], MessageRow>(
@@ -211,6 +212,22 @@ export class SqliteDiscussionStore implements DiscussionStore {
       messages: page.map((row) => toMessage(row, reactions.get(row.id) ?? [])),
       next_cursor: rows.length > query.limit && last ? encodeCursor(last) : null,
     };
+  }
+
+  async getAttachment(
+    slopId: number,
+    messageId: string,
+    attachmentId: string,
+  ): Promise<{ channel_id: string; attachment: MessageAttachment } | null> {
+    const row = this.db
+      .prepare<[string, number], Pick<MessageRow, 'channel_id' | 'thread_id' | 'attachments'>>(
+        `SELECT channel_id, thread_id, attachments FROM discussion_messages
+         WHERE id = ? AND slop_id = ? AND deleted_at IS NULL`,
+      )
+      .get(messageId, slopId);
+    if (!row) return null;
+    const attachment = parseAttachments(row.attachments).find((a) => a.id === attachmentId);
+    return attachment ? { channel_id: row.thread_id ?? row.channel_id, attachment } : null;
   }
 
   private reactionsOf(messageIds: string[]): Map<string, MessageReaction[]> {
@@ -434,7 +451,7 @@ function publicPoll({ slop_id: _slop, channel_id: _channel, ...poll }: StoredPol
   return poll;
 }
 
-function toMessage(row: MessageRow, reactions: MessageReaction[]): DiscussionMessage {
+function toMessage(row: MessageRow, reactions: MessageReaction[]): StoredMessage {
   return {
     id: row.id,
     channel: row.channel_kind as ChannelKind,
@@ -445,9 +462,39 @@ function toMessage(row: MessageRow, reactions: MessageReaction[]): DiscussionMes
     edited_at: row.edited_at,
     deleted_at: row.deleted_at,
     reply_to: row.reply_to,
-    attachments: JSON.parse(row.attachments) as string[],
+    attachments: parseAttachments(row.attachments),
     reactions,
   };
+}
+
+/**
+ * The `attachments` column: a JSON array of {@link MessageAttachment}. Rows stored before the
+ * metadata was kept hold bare CDN URLs (`…/attachments/<channel>/<id>/<filename>?…`): their id
+ * and filename are read from the URL, the rest is unknown. An unreadable entry is skipped.
+ */
+export function parseAttachments(json: string): MessageAttachment[] {
+  const entries = JSON.parse(json) as (MessageAttachment | string)[];
+  return entries.flatMap((entry) => {
+    if (typeof entry !== 'string') return [entry];
+    const match = /\/attachments\/\d+\/(\d+)\/([^/?#]+)/.exec(entry);
+    if (!match) return [];
+    let filename = match[2] as string;
+    try {
+      filename = decodeURIComponent(filename);
+    } catch {
+      // keep it encoded
+    }
+    return [
+      {
+        id: match[1] as string,
+        filename,
+        content_type: null,
+        size: null,
+        width: null,
+        height: null,
+      },
+    ];
+  });
 }
 
 /** Cursor: the position (created_at, id) of the last message of the page, base64url JSON. */

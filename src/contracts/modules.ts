@@ -31,7 +31,7 @@ import type { GoalsResponse, LeaderboardResponse } from './api.js';
 import type { Achievement, Bus } from './bus.js';
 import type { CommunityRepo } from './community.js';
 import type { ManifestEnricher } from './credits.js';
-import type { DiscussionStore, PollPublisher } from './discussions.js';
+import type { AttachmentSource, DiscussionStore, PollPublisher } from './discussions.js';
 import type { EventStore } from './events.js';
 import type { AppEnv } from './identity.js';
 import type { Logger } from './logger.js';
@@ -154,6 +154,8 @@ export interface DiscussionsModule {
    * disabled), creating or ending a poll answers 503; reading still works.
    */
   setPollPublisher(publisher: PollPublisher | null): void;
+  /** Same, for downloading attachments: 503 until then. */
+  setAttachmentSource(source: AttachmentSource | null): void;
 }
 
 /** #38: `POST /api/github/webhook`, issues and pull requests of the game repositories. */
@@ -175,6 +177,8 @@ export interface DiscordDeps {
 export interface DiscordModule {
   /** Publishes the agent's polls in `votes`. Null when the bot is disabled. */
   polls: PollPublisher | null;
+  /** Downloads the attachments of messages. Null when the bot is disabled. */
+  attachments: AttachmentSource | null;
   /** Disconnects the bot and clears timers. */
   stop(): Promise<void>;
 }

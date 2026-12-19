@@ -335,4 +335,9 @@ export interface ApiRoutes {
   'POST /api/slops/:slug/polls/:id/end': { response: PollResponse };
   /** #27. Bearer `AGENT_TOKEN`. */
   'GET /api/slops/:slug/decisions': { response: DecisionListResponse };
+  /**
+   * Bearer `AGENT_TOKEN`. The bytes of an attachment, read from Discord at request time. 404 if
+   * the message or the attachment is unknown or gone, 503 if the bot or Discord is unavailable.
+   */
+  'GET /api/slops/:slug/attachments/:message/:attachment': { response: Uint8Array };
 }

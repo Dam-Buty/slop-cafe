@@ -10,11 +10,19 @@
  * - **Polls**: published through {@link PollPublisher}; closed once Discord has finalized the
  *   results (result message, edit of the poll, or the periodic sweep), which records the decision
  *   and posts it in `votes`.
+ * - **Attachments**: downloaded on demand ({@link AttachmentSource}), from a fresh CDN link.
  * @module
  */
 
 import { type CommunityRepo, isDiscussionChannel, type Slop } from '../contracts/community.js';
-import type { DiscussionStore, NewPoll, Poll, PollPublisher } from '../contracts/discussions.js';
+import type {
+  AttachmentDownload,
+  AttachmentSource,
+  DiscussionStore,
+  NewPoll,
+  Poll,
+  PollPublisher,
+} from '../contracts/discussions.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '../contracts/errors.js';
 import type { Logger } from '../contracts/logger.js';
 import {
@@ -33,6 +41,8 @@ export const CATCH_UP_PAGE = 100;
 export const MAX_CATCH_UP_PAGES = 50;
 /** How often open polls past their end are checked for final results. */
 export const POLL_SWEEP_MS = 5 * 60_000;
+/** Hosts of Discord's CDN: attachments are downloaded from nowhere else. */
+const CDN_HOSTS = new Set(['cdn.discordapp.com', 'media.discordapp.net']);
 
 export interface SlopTrackerOptions {
   community: CommunityRepo;
@@ -43,17 +53,20 @@ export interface SlopTrackerOptions {
   guildId: string;
   /** Clock, for tests. */
   now?: () => Date;
+  /** HTTP client for the CDN, for tests. */
+  fetch?: typeof fetch;
 }
 
 type StoredPoll = NonNullable<Awaited<ReturnType<DiscussionStore['getPoll']>>>;
 
-export class SlopTracker implements DiscordEventHandler, PollPublisher {
+export class SlopTracker implements DiscordEventHandler, PollPublisher, AttachmentSource {
   private readonly community: CommunityRepo;
   private readonly store: DiscussionStore;
   private readonly adapter: DiscordAdapter;
   private readonly logger: Logger;
   private readonly guildId: string;
   private readonly now: () => Date;
+  private readonly fetch: typeof fetch;
   /** Polls being closed, so that two triggers do not post the result twice. */
   private readonly closing = new Set<string>();
   /** Polls whose message is gone, warned about once. */
@@ -66,6 +79,63 @@ export class SlopTracker implements DiscordEventHandler, PollPublisher {
     this.logger = options.logger;
     this.guildId = options.guildId;
     this.now = options.now ?? (() => new Date());
+    this.fetch = options.fetch ?? ((input, init) => fetch(input, init));
+  }
+
+  // -------------------------------------------------------------------------
+  // Attachments
+  // -------------------------------------------------------------------------
+
+  async openAttachment(
+    channelId: string,
+    messageId: string,
+    attachmentId: string,
+  ): Promise<AttachmentDownload | null> {
+    const context = { channel_id: channelId, message_id: messageId, attachment_id: attachmentId };
+    const unavailable = new ServiceUnavailableError(
+      'Discord refused or did not answer: attachment not downloaded',
+    );
+    let url: string | null;
+    try {
+      url = await this.adapter.attachmentUrl(channelId, messageId, attachmentId);
+    } catch (error) {
+      this.logger.error('Could not read a message for its attachment', { ...context, error });
+      throw unavailable;
+    }
+    if (!url) return null;
+    let host = '';
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'https:') host = parsed.hostname;
+    } catch {
+      // not a URL
+    }
+    if (!CDN_HOSTS.has(host)) {
+      this.logger.error('Attachment link outside Discord CDN, not followed', { ...context, url });
+      throw unavailable;
+    }
+    let response: Response;
+    try {
+      response = await this.fetch(url);
+    } catch (error) {
+      this.logger.error('Could not reach Discord CDN', { ...context, error });
+      throw unavailable;
+    }
+    if (response.status === 404) {
+      await response.body?.cancel();
+      return null;
+    }
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      this.logger.error('Discord CDN refused an attachment', {
+        ...context,
+        status: response.status,
+      });
+      throw unavailable;
+    }
+    const length = response.headers.get('content-length');
+    const size = length && /^\d+$/.test(length) ? Number(length) : null;
+    return { body: response.body, content_type: response.headers.get('content-type'), size };
   }
 
   // -------------------------------------------------------------------------

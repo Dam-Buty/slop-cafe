@@ -605,7 +605,20 @@ describe('toIncomingMessage', () => {
     content: 'Une cuillère plus grande',
     createdAt: new Date('2026-12-09T12:00:00Z'),
     editedAt: null,
-    attachments: new Map([['a', { url: 'https://cdn.discordapp.com/a.png' }]]),
+    attachments: new Map([
+      [
+        '900',
+        {
+          id: '900',
+          name: 'schema.png',
+          contentType: 'image/png',
+          size: 2048,
+          width: 640,
+          height: 480,
+          url: 'https://cdn.discordapp.com/attachments/55/900/schema.png?ex=1',
+        },
+      ],
+    ]),
     poll: null,
   };
 
@@ -626,7 +639,16 @@ describe('toIncomingMessage', () => {
       createdAt: '2026-12-09T12:00:00.000Z',
       editedAt: null,
       replyToId: '1300000000000000001',
-      attachments: ['https://cdn.discordapp.com/a.png'],
+      attachments: [
+        {
+          id: '900',
+          filename: 'schema.png',
+          content_type: 'image/png',
+          size: 2048,
+          width: 640,
+          height: 480,
+        },
+      ],
       pollQuestion: null,
       pollResultOf: null,
     });

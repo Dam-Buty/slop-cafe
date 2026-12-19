@@ -22,6 +22,10 @@ let services: Services;
 let discord: FakeDiscord;
 let setPublisher: ReturnType<typeof createTestApp>['discussions']['setPollPublisher'];
 let tracker: ReturnType<typeof createSlopTracker>;
+let setAttachments: ReturnType<typeof createTestApp>['discussions']['setAttachmentSource'];
+/** URLs requested from the CDN, and how it answers. */
+let cdnRequests: string[];
+let cdn: (url: string) => Response;
 
 beforeEach(async () => {
   const config = createTestConfig({
@@ -38,10 +42,19 @@ beforeEach(async () => {
   app = created.app;
   services = created.services;
   discord = new FakeDiscord();
-  tracker = createSlopTracker(services, discord);
+  cdnRequests = [];
+  cdn = () => new Response(PNG_BYTES, { headers: { 'Content-Type': 'image/png' } });
+  tracker = createSlopTracker(services, discord, {
+    fetch: async (input) => {
+      cdnRequests.push(String(input));
+      return cdn(String(input));
+    },
+  });
   discord.connect(tracker);
   setPublisher = created.discussions.setPollPublisher;
   setPublisher(tracker);
+  setAttachments = created.discussions.setAttachmentSource;
+  setAttachments(tracker);
   const bot = createSlopBot(
     services,
     {
@@ -63,6 +76,16 @@ beforeEach(async () => {
 });
 
 const auth = { Authorization: `Bearer ${TOKEN}` };
+
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+const SCHEMA = {
+  id: '900',
+  filename: 'plan de la cuillère.png',
+  content_type: 'image/png',
+  size: PNG_BYTES.length,
+  width: 640,
+  height: 480,
+};
 
 function get(path: string, headers: Record<string, string> = auth) {
   return app.request(path, { headers });
@@ -88,6 +111,7 @@ describe('authentication', () => {
     ['POST', `/api/slops/${SLUG}/polls`],
     ['POST', `/api/slops/${SLUG}/polls/123/end`],
     ['GET', `/api/slops/${SLUG}/decisions`],
+    ['GET', `/api/slops/${SLUG}/attachments/1/2`],
   ])('%s %s answers 401 without the AGENT_TOKEN', async (method, path) => {
     const attempts: Record<string, string>[] = [
       {},
@@ -267,5 +291,94 @@ describe('polls and decisions', () => {
     expect(slop.status).toBe('archived');
     const res = await get(`/api/slops/${SLUG}/discussions?channel=last-build`);
     expect(((await res.json()) as DiscussionsResponse).messages).toHaveLength(1);
+  });
+});
+
+describe('attachments', () => {
+  async function postSchema(): Promise<string> {
+    const message = await discord.post(await channelId('game-design'), ALICE, 'Mon plan :', {
+      attachments: [SCHEMA],
+    });
+    return message.id;
+  }
+
+  it('lists the metadata and a stable download link', async () => {
+    const id = await postSchema();
+    const body = (await (
+      await get(`/api/slops/${SLUG}/discussions?channel=game-design`)
+    ).json()) as DiscussionsResponse;
+    const message = body.messages.find((m) => m.id === id);
+    expect(message?.attachments).toEqual([
+      {
+        ...SCHEMA,
+        url: `${services.config.publicUrl}/api/slops/${SLUG}/attachments/${id}/900`,
+      },
+    ]);
+  });
+
+  it('downloads the file from a fresh CDN link, each time', async () => {
+    const id = await postSchema();
+    const path = `/api/slops/${SLUG}/attachments/${id}/900`;
+    const res = await get(path);
+    expect(res.status).toBe(200);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(PNG_BYTES);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('content-disposition')).toBe(
+      `inline; filename*=UTF-8''${encodeURIComponent(SCHEMA.filename)}`,
+    );
+    expect(res.headers.get('content-security-policy')).toBe('sandbox');
+
+    await get(path);
+    expect(cdnRequests).toHaveLength(2);
+    expect(cdnRequests[0]).toMatch(/^https:\/\/cdn\.discordapp\.com\/attachments\//);
+    expect(cdnRequests[0]).not.toBe(cdnRequests[1]);
+  });
+
+  it('answers 404 for an unknown, deleted or vanished attachment', async () => {
+    const id = await postSchema();
+    expect((await get(`/api/slops/${SLUG}/attachments/${id}/901`)).status).toBe(404);
+    expect((await get(`/api/slops/${SLUG}/attachments/123/900`)).status).toBe(404);
+    expect((await get(`/api/slops/unknown/attachments/${id}/900`)).status).toBe(404);
+
+    // Deleted while the bot was offline: still in the store, gone from Discord.
+    discord.online = false;
+    await discord.remove(id);
+    const res = await get(`/api/slops/${SLUG}/attachments/${id}/900`);
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as ApiErrorBody).error.code).toBe('not_found');
+    expect(cdnRequests).toHaveLength(0);
+
+    // Deleted live: the store forgets it.
+    discord.online = true;
+    const other = await postSchema();
+    await discord.remove(other);
+    expect((await get(`/api/slops/${SLUG}/attachments/${other}/900`)).status).toBe(404);
+  });
+
+  it('answers 404 when the CDN no longer has the file', async () => {
+    const id = await postSchema();
+    cdn = () => new Response('gone', { status: 404 });
+    expect((await get(`/api/slops/${SLUG}/attachments/${id}/900`)).status).toBe(404);
+  });
+
+  it('answers 503 without the bot, or when Discord or its CDN fails', async () => {
+    const id = await postSchema();
+    const path = `/api/slops/${SLUG}/attachments/${id}/900`;
+
+    cdn = () => new Response('oops', { status: 500 });
+    expect((await get(path)).status).toBe(503);
+
+    cdn = () => {
+      throw new TypeError('fetch failed');
+    };
+    expect((await get(path)).status).toBe(503);
+
+    discord.failOn('attachmentUrl', new Error('Discord down'));
+    expect((await get(path)).status).toBe(503);
+
+    setAttachments(null);
+    const res = await get(path);
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as ApiErrorBody).error.code).toBe('unavailable');
   });
 });
