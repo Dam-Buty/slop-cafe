@@ -22,7 +22,7 @@ import {
 } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createTestServices } from '../testing/index.js';
-import { MissingChannelError } from './adapter.js';
+import { ChannelAccessError, MissingChannelError } from './adapter.js';
 import type { CommandReply, SlopBot } from './bot.js';
 import {
   compareSnowflakes,
@@ -393,13 +393,40 @@ describe('DiscordJsAdapter', () => {
       {},
     );
 
-  function fakeClient(channels: Record<string, ReturnType<typeof fakeChannel>>) {
+  const missingAccess = () =>
+    new DiscordAPIError(
+      { code: RESTJSONErrorCodes.MissingAccess, message: 'Missing Access' },
+      RESTJSONErrorCodes.MissingAccess,
+      403,
+      'GET',
+      '/channels/x',
+      {},
+    );
+
+  /**
+   * `channels` is what Discord's API answers; `cached` is discord.js's cache, read instead unless
+   * `force` is set (stale when Discord sent no update, e.g. for a channel the bot cannot see).
+   * `hidden` channels answer 403 Missing Access from the API.
+   */
+  function fakeClient(
+    channels: Record<string, ReturnType<typeof fakeChannel>>,
+    {
+      cached = {},
+      hidden = [],
+    }: {
+      cached?: Record<string, ReturnType<typeof fakeChannel>>;
+      hidden?: string[];
+    } = {},
+  ) {
     let next = 0;
     const guild = {
       roles: { everyone: { id: 'everyone' } },
       channels: {
-        fetch: vi.fn(async (id?: string) => {
+        fetch: vi.fn(async (id?: string, options?: { force?: boolean }) => {
           if (id === undefined) return new Map(Object.entries(channels));
+          const inCache = cached[id];
+          if (inCache && !options?.force) return inCache;
+          if (hidden.includes(id)) throw missingAccess();
           const channel = channels[id];
           if (!channel) throw unknownChannel();
           return channel;
@@ -506,6 +533,40 @@ describe('DiscordJsAdapter', () => {
         { id: 'players', type: OverwriteType.Role, allow: VIEW, deny: 0n },
       ],
     });
+  });
+
+  it('reads the template from the API, not from a stale cache (#34)', async () => {
+    const players = { id: 'players', type: OverwriteType.Role, allow: VIEW, deny: 0n };
+    const core = { id: 'core', type: OverwriteType.Role, allow: VIEW, deny: 0n };
+    // Core Team was added to the template after the bot started: only the API knows.
+    const client = fakeClient(
+      { tpl: fakeChannel(4, null, [players, core]), cat: fakeChannel(4, null, [players, core]) },
+      { cached: { tpl: fakeChannel(4, null, [players]), cat: fakeChannel(4, null, [players]) } },
+    );
+    const adapter = new DiscordJsAdapter(client, 'guild');
+    const guild = await client.guilds.fetch('guild');
+    const create = vi.mocked(guild.channels.create);
+
+    await adapter.createCategory('Slop', { templateId: 'tpl' });
+    const sent = create.mock.calls[0]?.[0] as unknown as { permissionOverwrites: Overwrite[] };
+    expect(sent.permissionOverwrites).toEqual(withBotAccess([players, core], 'bot'));
+
+    // The parent of a channel too.
+    await adapter.createTextChannel({ name: 'votes', parentId: 'cat' });
+    expect(create.mock.calls[1]?.[0]).toMatchObject({ permissionOverwrites: [players, core] });
+  });
+
+  it('refuses a template the bot cannot see (403) before creating anything', async () => {
+    const client = fakeClient(
+      { tpl: fakeChannel(4, null) },
+      { cached: { tpl: fakeChannel(4, null) }, hidden: ['tpl'] },
+    );
+    const adapter = new DiscordJsAdapter(client, 'guild');
+    await expect(adapter.createCategory('Slop', { templateId: 'tpl' })).rejects.toEqual(
+      new ChannelAccessError('tpl'),
+    );
+    const guild = await client.guilds.fetch('guild');
+    expect(guild.channels.create).not.toHaveBeenCalled();
   });
 
   it('refuses a missing or non-category template before creating anything', async () => {

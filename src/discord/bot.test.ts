@@ -317,6 +317,26 @@ describe('/slop new with a template category (DISCORD_TEMPLATE_CATEGORY_ID)', ()
     },
   );
 
+  it('falls back to the default permissions, with a warning naming the fix, when the bot cannot see the template', async () => {
+    const template = discord.addCategory('Modèle', TEMPLATE);
+    discord.hideFromBot(template);
+    bot = botWithTemplate(template);
+    expect((await newSlop()).content).toContain('créé');
+
+    const { category, children } = await slopChannels();
+    expect(category?.overwrites).toEqual([]);
+    expect(children).toHaveLength(4);
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        message: expect.stringMatching(
+          new RegExp(`cannot see the template category ${template}.*View Channels`),
+        ),
+        fields: expect.objectContaining({ template_category_id: template }),
+      }),
+    );
+  });
+
   it('still rolls back on any other Discord failure', async () => {
     bot = botWithTemplate(discord.addCategory('Modèle', TEMPLATE));
     discord.failOn('createCategory', new Error('Missing Permissions'));

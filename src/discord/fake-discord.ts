@@ -9,6 +9,7 @@
 import { PermissionFlagsBits } from 'discord.js';
 import type { MessageAttachment } from '../contracts/discussions.js';
 import {
+  ChannelAccessError,
   type DiscordAdapter,
   type DiscordEventHandler,
   type IncomingMessage,
@@ -78,6 +79,8 @@ export class FakeDiscord implements DiscordAdapter {
   private nextId = 1000;
   private ticks = 0;
   private failures = new Map<Operation, { after: number; error: Error }>();
+  /** Channels the bot's role cannot see (Discord answers 403 Missing Access). */
+  private hidden = new Set<string>();
   private handler: DiscordEventHandler | null = null;
   /** While false, member actions are recorded but not dispatched (the backend is down). */
   online = true;
@@ -101,6 +104,11 @@ export class FakeDiscord implements DiscordAdapter {
   /** An admin creates a category by hand (e.g. the template category), with its overwrites. */
   addCategory(name: string, overwrites: RawOverwrite[] = []): string {
     return this.add({ name, type: 'category', parentId: null, topic: null, overwrites });
+  }
+
+  /** An admin takes "View Channels" away from the bot's role on a channel. */
+  hideFromBot(channelId: string): void {
+    this.hidden.add(channelId);
   }
 
   /** Simulates a channel deleted by hand in Discord. */
@@ -250,6 +258,7 @@ export class FakeDiscord implements DiscordAdapter {
     this.maybeFail('createCategory');
     let overwrites: RawOverwrite[] = [];
     if (options.templateId) {
+      if (this.hidden.has(options.templateId)) throw new ChannelAccessError(options.templateId);
       const template = this.channels.get(options.templateId);
       if (template?.type !== 'category') throw new MissingChannelError(options.templateId);
       overwrites = withBotAccess(template.overwrites, FAKE_BOT_ID);
