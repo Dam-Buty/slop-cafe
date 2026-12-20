@@ -149,6 +149,14 @@ describe('GET / without any slop', () => {
     expect(links).not.toContain('/slop.md');
   });
 
+  it('explains how a slop gets made, with a link to each role', async () => {
+    const { doc } = await render();
+    const how = doc.querySelector('[data-testid="how-it-works"]');
+    expect(how?.querySelectorAll('ol.steps > li')).toHaveLength(5);
+    const links = [...(how?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href'));
+    expect(links).toEqual(['/product-owner.md', '/contributor.md', '/maintainer.md']);
+  });
+
   it('hides the invite button when DISCORD_INVITE_URL is not set', async () => {
     ctx.services = { ...ctx.services, config: createTestConfig({ discordInviteUrl: null }) };
     const { doc } = await render();

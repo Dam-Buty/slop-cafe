@@ -82,6 +82,13 @@ p { margin: 0 0 1rem; }
   font-size: .85rem; text-transform: uppercase; letter-spacing: .08em;
   color: var(--muted); margin: 2rem 0 .75rem;
 }
+.steps {
+  margin: 0; padding: 1rem 1rem 1rem 2.25rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.steps li { margin-bottom: .5rem; }
+.steps li:last-child { margin-bottom: 0; }
+.steps li::marker { color: var(--accent); font-weight: 700; }
 .card {
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 1.25rem; margin-bottom: 1rem;

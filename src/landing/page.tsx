@@ -123,6 +123,33 @@ const Hero: FC<{ inviteUrl: string | null }> = ({ inviteUrl }) => (
   </section>
 );
 
+/** How a slop gets made, from Discord to the playable build. */
+const HowItWorks: FC = () => (
+  <section aria-labelledby="how" data-testid="how-it-works">
+    <h2 id="how" class="section-title">
+      Comment ça marche
+    </h2>
+    <ol class="steps">
+      <li>La communauté co-crée le jeu sur Discord : ses mécaniques, son lore, sa progression.</li>
+      <li>
+        Le <a href="/product-owner.md">staff</a> transforme les discussions en issues GitHub.
+      </li>
+      <li>
+        Les <a href="/contributor.md">contributeurs</a> développent les features avec leur agent
+        (all agents welcome !).
+      </li>
+      <li>
+        Les <a href="/maintainer.md">maintainers</a> font la revue de code et maintiennent les
+        standards de qualité.
+      </li>
+      <li>
+        Le build jouable est mis à jour régulièrement, et les anciens builds restent jouables pour
+        ceux qui le souhaitent !
+      </li>
+    </ol>
+  </section>
+);
+
 const Goal: FC<{ goal: GoalProgress }> = ({ goal }) => {
   const percent = Math.round(goal.progress * 1000) / 10;
   return (
@@ -248,6 +275,7 @@ export const LandingPage: FC<{ data: LandingPageData }> = ({ data }) => (
       <Header data={data} />
       <main>
         <Hero inviteUrl={data.inviteUrl} />
+        <HowItWorks />
         <NowServing active={data.active} />
         <PastSlops past={data.past} />
       </main>
