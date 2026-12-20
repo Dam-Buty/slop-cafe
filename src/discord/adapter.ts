@@ -116,6 +116,17 @@ export class MissingChannelError extends Error {
 }
 
 /**
+ * Discord refuses the bot access to the channel (403 Missing Access): it exists, but the bot's role
+ * cannot see it. Raised where a channel is read for its permissions (the template category).
+ */
+export class ChannelAccessError extends Error {
+  constructor(readonly channelId: string) {
+    super(`The bot cannot see Discord channel ${channelId}`);
+    this.name = 'ChannelAccessError';
+  }
+}
+
+/**
  * Guild operations, all scoped to `DISCORD_GUILD_ID`. Methods reject when Discord is unreachable or
  * refuses the call; they reject with {@link MissingChannelError} when the target channel is gone.
  */
@@ -124,8 +135,10 @@ export interface DiscordAdapter {
    * Creates a category and returns its id. With `templateId`, the category gets the permission
    * overwrites of that template category (roles and members), plus a member overwrite that keeps
    * the bot's access (`BOT_CHANNEL_ACCESS`) whatever the template denies. Without, Discord's
-   * defaults. Rejects with {@link MissingChannelError} for `templateId`, before creating anything,
-   * if the template is gone or is not a category.
+   * defaults. The template is read from Discord's API on every call, never from a cache: a change
+   * made to it after the bot started is taken into account. Rejects for `templateId`, before
+   * creating anything, with {@link MissingChannelError} if the template is gone or is not a
+   * category, and with {@link ChannelAccessError} if the bot cannot see it.
    */
   createCategory(name: string, options?: { templateId?: string }): Promise<string>;
   /**

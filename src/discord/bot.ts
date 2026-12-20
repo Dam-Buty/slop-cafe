@@ -22,6 +22,7 @@ import { ConflictError } from '../contracts/errors.js';
 import type { Logger } from '../contracts/logger.js';
 import type { AchievementLog, StatsService } from '../contracts/modules.js';
 import {
+  ChannelAccessError,
   type DiscordAdapter,
   type Embed,
   MissingChannelError,
@@ -277,8 +278,8 @@ export class SlopBot {
 
   /**
    * The slop's category, with the template's permissions when one is configured. A missing template
-   * (deleted, wrong id, not a category) is logged and the category gets Discord's defaults: a
-   * forgotten setting must not block a new slop.
+   * (deleted, wrong id, not a category) or one the bot cannot see is logged and the category gets
+   * Discord's defaults: a forgotten setting must not block a new slop.
    */
   private async createCategory(name: string, slug: string): Promise<string> {
     const templateId = this.templateCategoryId;
@@ -286,6 +287,13 @@ export class SlopBot {
       try {
         return await this.adapter.createCategory(name, { templateId });
       } catch (error) {
+        if (error instanceof ChannelAccessError && error.channelId === templateId) {
+          this.logger.warn(
+            `The bot cannot see the template category ${templateId} (DISCORD_TEMPLATE_CATEGORY_ID): give its role "View Channels" ("Voir les salons") on that category. The slop category gets the default permissions`,
+            { slug, template_category_id: templateId },
+          );
+          return this.adapter.createCategory(name);
+        }
         if (!(error instanceof MissingChannelError) || error.channelId !== templateId) throw error;
         this.logger.warn(
           'Template category not found (DISCORD_TEMPLATE_CATEGORY_ID): the slop category gets the default permissions',

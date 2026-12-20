@@ -39,14 +39,16 @@ Par défaut, la catégorie d'un slop et ses salons prennent les permissions par 
 
 1. Clic droit dans la liste des salons > **Créer une catégorie**. Nommez-la (`modèle-slop`) et rendez-la **privée** si personne n'a besoin de la voir : elle ne sert qu'à porter des permissions, aucun salon dedans.
 2. Clic droit sur la catégorie > **Modifier la catégorie** > **Permissions** : réglez `@everyone`, les rôles et les membres comme vous voulez que soit chaque slop. Seuls les remplacements (rôles et membres) sont recopiés.
-3. Clic droit sur la catégorie > **Copier l'identifiant du salon** : c'est `DISCORD_TEMPLATE_CATEGORY_ID`.
+3. Toujours dans **Permissions**, ajoutez le **rôle du bot** (celui qui porte son nom) et cochez **Voir les salons**. Le bot lit le modèle à chaque `/slop new` : s'il ne le voit pas, Discord lui en refuse l'accès. Cette autorisation est recopiée sur les catégories des slops comme les autres, sans conséquence : le bot y a déjà son propre accès.
+4. Clic droit sur la catégorie > **Copier l'identifiant du salon** : c'est `DISCORD_TEMPLATE_CATEGORY_ID`.
 
 Ce qu'il faut savoir :
 
-- **Le bot garde toujours la main.** Même si le modèle refuse tout à `@everyone`, le bot ajoute sur la catégorie un remplacement à son nom (voir les salons, écrire, lire l'historique, intégrer des liens, épingler, publier des sondages). Inutile de l'ajouter au modèle.
+- **Le bot garde toujours la main.** Même si le modèle refuse tout à `@everyone`, le bot ajoute sur la catégorie d'un slop un remplacement à son nom (voir les salons, écrire, lire l'historique, intégrer des liens, épingler, publier des sondages). Sur le modèle lui-même, il ne lui faut que **Voir les salons** (étape 3).
 - **Le modèle ne peut accorder ou refuser que des permissions que le bot a lui-même** (celles de l'étape 4) : c'est une règle de Discord pour tout bot qui pose des permissions. Si le modèle touche à une permission que le bot n'a pas (Gérer les messages, Mentionner @everyone, Gérer les permissions…), Discord refuse la création et `/slop new` répond « permissions du bot ? » sans rien laisser derrière lui. Retirez-la du modèle.
 - **Modèle introuvable** (supprimé, mauvais identifiant, ou un salon au lieu d'une catégorie) : le slop est créé quand même, avec les permissions par défaut, et les logs portent l'avertissement `Template category not found (DISCORD_TEMPLATE_CATEGORY_ID)`.
-- **Modifier le modèle ne change que les slops suivants.** Les slops existants gardent leurs permissions, à régler à la main si besoin.
+- **Modèle invisible pour le bot** (son rôle n'a pas **Voir les salons** sur le modèle) : même chose, slop créé avec les permissions par défaut, et l'avertissement `The bot cannot see the template category <id>` dit quoi corriger.
+- **Modifier le modèle ne change que les slops suivants**, dès le prochain `/slop new`, sans redémarrer le bot. Les slops existants gardent leurs permissions, à régler à la main si besoin.
 - **`logbook` est en lecture seule.** C'est le journal de bord du slop, tenu par le bot. Il part des permissions de la catégorie, puis le droit d'écrire (et d'ouvrir des fils) y est retiré à `@everyone` et à chaque rôle ou membre qui a un remplacement, donc aussi aux rôles autorisés à écrire par le modèle. Le droit de voir ne change pas : qui voit la catégorie lit le journal.
 - **L'archivage passe par-dessus.** `/slop archive` retire le droit d'écrire à `@everyone` et à chaque rôle ou membre qui a un remplacement sur la catégorie, donc aussi aux rôles autorisés par le modèle (les administrateurs du serveur écrivent partout, c'est Discord).
 

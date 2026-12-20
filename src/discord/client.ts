@@ -31,6 +31,7 @@ import {
 } from 'discord.js';
 import type { Logger } from '../contracts/logger.js';
 import {
+  ChannelAccessError,
   type DiscordAdapter,
   type DiscordEventHandler,
   type IncomingMessage,
@@ -85,6 +86,11 @@ function isGone(error: unknown): boolean {
   return error instanceof DiscordAPIError && GONE_CODES.has(error.code);
 }
 
+/** Discord's answer when the bot's role cannot see a channel (403). */
+function isHidden(error: unknown): boolean {
+  return error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.MissingAccess;
+}
+
 /** The permission overwrites of a channel, as raw data (none for a channel without any). */
 function overwritesOf(channel: GuildBasedChannel): RawOverwrite[] {
   if (!('permissionOverwrites' in channel)) return [];
@@ -107,7 +113,9 @@ export class DiscordJsAdapter implements DiscordAdapter {
     const guild = await this.guild();
     let permissionOverwrites: RawOverwrite[] | undefined;
     if (options.templateId) {
-      const template = await this.guildChannel(options.templateId);
+      // From the API, not the cache: Discord sends no update of a channel the bot cannot see, and a
+      // stale copy would hand every slop outdated permissions without a word (#34).
+      const template = await this.guildChannel(options.templateId, { force: true });
       if (template.type !== ChannelType.GuildCategory) {
         throw new MissingChannelError(options.templateId);
       }
@@ -132,7 +140,8 @@ export class DiscordJsAdapter implements DiscordAdapter {
     const guild = await this.guild();
     // The API does not document what a channel created under a parent without overwrites gets, so
     // the parent's are passed explicitly: identical overwrites are what makes a channel "synced".
-    const parent = await this.guildChannel(input.parentId);
+    // Read from the API like the template, so a channel never copies stale overwrites either.
+    const parent = await this.guildChannel(input.parentId, { force: true });
     let permissionOverwrites = overwritesOf(parent);
     const botId = this.client.user?.id;
     if (input.readOnly && botId) {
@@ -316,14 +325,21 @@ export class DiscordJsAdapter implements DiscordAdapter {
     return this.client.guilds.fetch(this.guildId);
   }
 
-  /** A channel of our guild. Rejects with {@link MissingChannelError} if it is gone. */
-  private async guildChannel(channelId: string): Promise<GuildBasedChannel> {
+  /**
+   * A channel of our guild, from discord.js's cache unless `force` asks for the API. Rejects with
+   * {@link MissingChannelError} if it is gone, {@link ChannelAccessError} if the bot cannot see it.
+   */
+  private async guildChannel(
+    channelId: string,
+    options: { force?: boolean } = {},
+  ): Promise<GuildBasedChannel> {
     const guild = await this.guild();
     let channel: GuildBasedChannel | null;
     try {
-      channel = await guild.channels.fetch(channelId);
+      channel = await guild.channels.fetch(channelId, { force: options.force ?? false });
     } catch (error) {
       if (isGone(error)) throw new MissingChannelError(channelId);
+      if (isHidden(error)) throw new ChannelAccessError(channelId);
       throw error;
     }
     if (!channel) throw new MissingChannelError(channelId);
