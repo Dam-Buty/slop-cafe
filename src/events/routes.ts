@@ -2,7 +2,8 @@
  * HTTP routes of the events module:
  * - `POST /api/events`: a batch of events from a game;
  * - `GET /api/events`: raw reading for analysis agents (Bearer `API_READ_TOKEN`);
- * - `GET /api/slops/:slug/leaderboards/:id` and `GET /api/slops/:slug/goals`.
+ * - `GET /api/slops/:slug/leaderboards/:id` and `GET /api/slops/:slug/goals`;
+ * - `GET /api/slops/:slug/me/activity`: the visitor's history, for the meta bar.
  * @module
  */
 
@@ -15,9 +16,18 @@ import type {
   EventListResponse,
   GoalsResponse,
   LeaderboardResponse,
+  PlayerActivityBuild,
+  PlayerActivityResponse,
 } from '../contracts/api.js';
-import { PayloadTooLargeError, UnauthorizedError, ValidationError } from '../contracts/errors.js';
+import { type CommunityRepo, SLUG_PATTERN } from '../contracts/community.js';
 import {
+  NotFoundError,
+  PayloadTooLargeError,
+  UnauthorizedError,
+  ValidationError,
+} from '../contracts/errors.js';
+import {
+  ANONYMOUS_PLAYER_PREFIX,
   type EventQuery,
   type EventStore,
   type IncomingEvent,
@@ -25,10 +35,12 @@ import {
   isCustomEventType,
   MAX_BATCH_BYTES,
   MAX_EVENTS_PER_BATCH,
+  MAX_PLAYER_ID_LENGTH,
   type SlopEvent,
 } from '../contracts/events.js';
 import type { AppEnv } from '../contracts/identity.js';
 import type { AppRouter } from '../contracts/modules.js';
+import { buildPath } from '../hosting/public.js';
 import { DEFAULT_LEADERBOARD_ENTRIES, MAX_LEADERBOARD_ENTRIES, type StrictStats } from './stats.js';
 import { MAX_QUERY_LIMIT } from './store.js';
 import { isPlainObject, validateEvent } from './validation.js';
@@ -36,8 +48,17 @@ import { isPlainObject, validateEvent } from './validation.js';
 /** Default page size of `GET /api/events`. */
 export const DEFAULT_EVENT_PAGE = 100;
 
+/** An anonymous id as the SDK generates it (`anon_` and URL-safe characters). */
+const ANON_ID = new RegExp(
+  `^${ANONYMOUS_PLAYER_PREFIX}[A-Za-z0-9_-]{1,${MAX_PLAYER_ID_LENGTH - ANONYMOUS_PLAYER_PREFIX.length}}$`,
+);
+
+/** Types left out of {@link PlayerActivityBuild.counts}: they are `played_s` and `sessions`. */
+const BOOKKEEPING_TYPES = new Set(['heartbeat', 'session_start']);
+
 export interface EventsRoutesDeps {
   events: EventStore;
+  community: CommunityRepo;
   stats: StrictStats;
   /** `API_READ_TOKEN`. */
   apiReadToken: string;
@@ -47,6 +68,7 @@ export interface EventsRoutesDeps {
 
 export function createEventsRouter({
   events,
+  community,
   stats,
   apiReadToken,
   onAppended,
@@ -130,6 +152,71 @@ export function createEventsRouter({
   router.get('/api/slops/:slug/goals', async (c) =>
     c.json<GoalsResponse>(await stats.goals(c.req.param('slug'))),
   );
+
+  router.get('/api/slops/:slug/me/activity', async (c) => {
+    const slug = c.req.param('slug');
+    const slop = SLUG_PATTERN.test(slug) ? await community.getSlop(slug) : null;
+    if (!slop) throw new NotFoundError(`Slop "${slug}" not found`);
+
+    const member = c.var.viewer.member;
+    let player: PlayerActivityResponse['player'];
+    if (member) {
+      player = { id: member.discord_user_id, name: member.username, connected: true };
+    } else {
+      const anonId = c.req.query('anon_id');
+      if (!anonId || !ANON_ID.test(anonId)) {
+        throw new ValidationError('Log in, or pass the anonymous id of the SDK as "anon_id"');
+      }
+      player = { id: anonId, name: null, connected: false };
+    }
+
+    const [activity, builds] = await Promise.all([
+      events.playerActivity({ slop: slug, player: player.id }),
+      community.listBuilds(slug),
+    ]);
+    const known = new Map(builds.map((build) => [build.hash, build]));
+    // `listBuilds` is newest first.
+    const rank = new Map(builds.map((build, index) => [build.hash, index]));
+    const result = activity.map((entry): PlayerActivityBuild => {
+      const build = known.get(entry.build);
+      const declared = build?.manifest.events ?? {};
+      return {
+        hash: entry.build,
+        deployed_at: build?.deployed_at ?? null,
+        notes: build?.notes ?? null,
+        url: build ? buildPath(slug, build.hash) : null,
+        current: entry.build === slop.current_build_hash,
+        played_s: entry.played_s,
+        sessions: entry.sessions,
+        first_at: entry.first_at,
+        last_at: entry.last_at,
+        counts: Object.entries(entry.counts)
+          .filter(([type]) => !BOOKKEEPING_TYPES.has(type))
+          .map(([type, count]) => ({
+            type: type as SlopEvent['type'],
+            count: count ?? 0,
+            description: declared[type as keyof typeof declared]?.description ?? null,
+          }))
+          .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type)),
+        highlights: entry.highlights.map(({ type, ts, received_at, payload }) => ({
+          type,
+          ts,
+          received_at,
+          payload,
+        })),
+      };
+    });
+    // Newest deployment first; builds never deployed last, latest played first (the store's order).
+    const position = (hash: string) => rank.get(hash) ?? Number.MAX_SAFE_INTEGER;
+    result.sort((a, b) => position(a.hash) - position(b.hash));
+    c.header('Cache-Control', 'no-store');
+    return c.json<PlayerActivityResponse>({
+      slop: slug,
+      player,
+      current_build: slop.current_build_hash,
+      builds: result,
+    });
+  });
 
   return router;
 }

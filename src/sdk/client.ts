@@ -23,6 +23,9 @@ import {
   MAX_EVENTS_PER_BATCH,
   MAX_PAYLOAD_BYTES,
 } from '../contracts/events.js';
+import type { BarContext, SlopSaveHandlers } from './bar-contract.js';
+
+export type { SlopSaveHandlers } from './bar-contract.js';
 
 /** Options of {@link SlopSdk.init}. All optional: by default everything is read from the page URL. */
 export interface SlopInitOptions {
@@ -32,6 +35,8 @@ export interface SlopInitOptions {
   build?: string;
   /** Origin of the slop-cafe backend. Default: the origin `/sdk.js` was loaded from. */
   endpoint?: string;
+  /** Shows the meta bar above the game (`/sdk-bar.js`). Default: true. */
+  bar?: boolean;
 }
 
 /** What {@link SlopSdk.player} returns. */
@@ -60,6 +65,11 @@ export interface SlopSdk {
   flush(): Promise<void>;
   /** Redirects to the Discord login, then back to this page; past anonymous events are kept. */
   login(): void;
+  /**
+   * Plugs the game's save into the meta bar (export, import, reset). Call it once, before or after
+   * `init()`; a second call replaces the handlers.
+   */
+  registerSave(handlers: SlopSaveHandlers): void;
 }
 
 /** Construction options, set by the entry point. */
@@ -84,6 +94,8 @@ export const MAX_RETRY_MS = 60_000;
 export const BEACON_BYTES = 60 * 1024;
 /** How long `init()` waits for `GET /api/me` before going on as anonymous. */
 export const IDENTITY_TIMEOUT_MS = 3_000;
+/** The meta bar's bundle, loaded by `init()`. */
+export const BAR_PATH = '/sdk-bar.js';
 
 const PLAY_PATH = /\/play\/([^/]+)\/b\/([^/]+)/;
 
@@ -157,6 +169,8 @@ export function createSlop(win: Window, options: CreateSlopOptions = {}): SlopSd
   let timer: ReturnType<typeof setTimeout> | undefined;
   let retryMs = 0;
   let sending: Promise<void> | null = null;
+  let saves: SlopSaveHandlers | null = null;
+  let onSaves = () => {};
 
   // Visible play time not yet reported by a heartbeat.
   let playedMs = 0;
@@ -345,7 +359,20 @@ export function createSlop(win: Window, options: CreateSlopOptions = {}): SlopSd
     }
   };
 
-  return {
+  /** Loads `/sdk-bar.js`, then mounts the bar. A failure only means no bar. */
+  const loadBar = (context: BarContext) => {
+    const script = doc.createElement('script');
+    script.src = url(BAR_PATH);
+    script.async = true;
+    script.onload = () => {
+      try {
+        win.SlopBar?.mount(win, context);
+      } catch {}
+    };
+    (doc.head ?? doc.documentElement).append(script);
+  };
+
+  const sdk: SlopSdk = {
     init(initOptions = {}) {
       try {
         if (started) return identity;
@@ -371,6 +398,19 @@ export function createSlop(win: Window, options: CreateSlopOptions = {}): SlopSd
         }, HEARTBEAT_MS);
         doc.addEventListener('visibilitychange', onVisibility);
         win.addEventListener('pagehide', onHide);
+        if (initOptions.bar !== false) {
+          loadBar({
+            slop,
+            build,
+            origin,
+            anonId,
+            sdk,
+            saves: () => saves,
+            onSavesChange: (listener) => {
+              onSaves = listener;
+            },
+          });
+        }
         return identity;
       } catch {
         return identity;
@@ -419,5 +459,13 @@ export function createSlop(win: Window, options: CreateSlopOptions = {}): SlopSd
         loc.assign(url(`/auth/discord?return_to=${encodeURIComponent(back)}&anon_id=${anonId}`));
       } catch {}
     },
+
+    registerSave(handlers) {
+      try {
+        saves = handlers;
+        onSaves();
+      } catch {}
+    },
   };
+  return sdk;
 }

@@ -48,6 +48,7 @@ L'ordre compte : le backend refuse (404) le déploiement d'un slop qu'il ne conn
 - **Le jeu tourne sans le SDK.** Appelez-le en `window.Slop?.…` : un backend en panne ou un bloqueur de scripts ne doit jamais empêcher de jouer.
 - **La sauvegarde reste dans le navigateur** (`localStorage`). Le backend ne stocke aucune sauvegarde.
 - **La sauvegarde s'exporte et s'importe en JSON.** Les builds changent souvent et cassent les sauvegardes : ce sont les joueurs qui écriront les convertisseurs. Mettez un numéro de version dans le format, et un seul endroit où convertir les anciennes versions à l'import (`SAVE_VERSION` et `importSave` dans `src/game.ts` du modèle).
+- **La sauvegarde se branche sur la barre slop-cafe** avec `Slop.registerSave()` (voir « La barre slop-cafe »).
 - **Les classements sont réservés aux joueurs connectés avec Discord.** Proposez un bouton « Se connecter avec Discord » qui appelle `Slop.login()`.
 
 ## Le SDK
@@ -66,18 +67,40 @@ Slop.player();                                      // { id, name?, connected }
 const credits = await Slop.credits();               // le générique du slop
 await Slop.flush();                                 // envoie la file tout de suite (écran de fin)
 Slop.login();                                       // connexion Discord, puis retour sur la page
+Slop.registerSave({ export, import, reset });       // la sauvegarde du jeu, pour la barre slop-cafe
 ```
 
 | Méthode | Rôle |
 |---|---|
-| `init(options?)` | Démarre le SDK : déduit le slug et le hash de l'URL `/play/<slug>/b/<hash>/`, envoie `session_start`, lance le heartbeat. Se résout quand l'identité du joueur est connue (3 s au plus), ne rejette jamais. Un second appel ne fait rien. Options pour jouer hors de `/play/…` : `{ slop, build, endpoint }`. |
+| `init(options?)` | Démarre le SDK : déduit le slug et le hash de l'URL `/play/<slug>/b/<hash>/`, envoie `session_start`, lance le heartbeat et affiche la barre slop-cafe. Se résout quand l'identité du joueur est connue (3 s au plus), ne rejette jamais. Un second appel ne fait rien. Options pour jouer hors de `/play/…` : `{ slop, build, endpoint }` ; `{ bar: false }` pour se passer de la barre. |
 | `event(type, payload?)` | Met un événement en file : type du tronc commun ou `x.…`, payload objet JSON de 4 Kio au plus. |
 | `player()` | Le joueur courant : `{ id, name?, connected }`. Identifiant Discord si connecté, sinon un identifiant anonyme (`anon_…`), stable et commun à tous les slops (`localStorage`). |
 | `credits()` | Le générique du slop (voir « Crédits »), `[]` s'il n'est pas disponible. |
 | `flush()` | Envoie la file sans attendre. Ne rejette jamais. |
 | `login()` | Redirige vers la connexion Discord, puis revient sur la page. L'historique anonyme du joueur est rattaché à son compte : ses parties d'avant comptent. |
+| `registerSave(handlers)` | Branche la sauvegarde du jeu sur la barre : `{ export, import, reset }` (voir ci-dessous). Avant ou après `init()` ; un second appel remplace le premier. |
 
 Les événements partent par lots (après 5 s, ou dès 20 en file), et par `sendBeacon` quand la page se ferme ou passe en arrière-plan. Un heartbeat compte le temps de jeu, onglet visible seulement, toutes les 30 s. En cas de panne réseau, les événements restent en file et l'envoi est retenté.
+
+### La barre slop-cafe
+
+Au-dessus de chaque build, `init()` affiche une fine barre, la même pour tous les jeux, sans rien à coder de plus que `registerSave()`. Elle se replie en un petit onglet dans le coin (le choix est retenu pour tous les slops) ; dépliée, elle pousse la page de 34 px (`padding-top` sur `<html>`).
+
+- **Mises à jour** : la barre compare le build au build courant du slop (au chargement, toutes les 10 min, et sur le bouton). Sur un ancien build, un lien « Nouvelle version → » mène à `/play/<slug>`. La sauvegarde suit d'un build à l'autre (même `localStorage`), sauf si son format a changé : d'où l'export.
+- **Sauvegarde** : Exporter, Importer et Réinitialiser appellent les fonctions données à `registerSave()`. Sans elles, les boutons restent grisés. La barre ne lit jamais `localStorage` elle-même : chaque jeu connaît ses clés et son format.
+
+  ```ts
+  Slop.registerSave({
+    export: () => exportSave(state),                       // le texte du fichier téléchargé
+    import: (text) => { state = importSave(text); save(); render(); }, // lève une Error lisible si le fichier est refusé
+    reset: () => { state = newGame(); save(); render(); }, // la barre a déjà demandé confirmation
+  });
+  ```
+
+  Le message d'une erreur levée par `import` s'affiche tel quel dans la barre : « Import impossible : version 9 inconnue ».
+- **Historique** : une fenêtre avec les événements du joueur dans ce build, ou dans tous les builds du slop groupés par build : temps de jeu, sessions, succès (`milestone`, `score`, `game_completed`, les plus récents) et le nombre de chaque événement custom, avec la `description` du manifeste. Les anciens builds ont un lien pour y rejouer. Elle lit `GET /api/slops/<slug>/me/activity`.
+
+La barre est un second script, `/sdk-bar.js`, chargé par le SDK : `/sdk.js` reste léger. Elle vit dans un shadow DOM, si bien que le CSS du jeu et le sien ne se croisent pas, et comme le SDK elle ne casse jamais le jeu. Évitez de placer des contrôles importants en `position: fixed` tout en haut de la page : la barre passe par-dessus.
 
 En développement, hors de `/play/…` et sans options, le SDK prévient une fois en console et n'envoie rien. Le modèle passe lui-même le slug de `slop.json` et un hash factice (`0000000`) à `init()` (tant que `slop.json` contient `<slug>`, il tourne hors ligne et n'envoie rien), et `vite dev` relaie `/sdk.js` et `/api` vers `SLOP_CAFE_URL` (`SLOP_CAFE_URL=https://slop-cafe.lazone.at npm run dev`), ou vers `http://localhost:3000` sans elle (un backend lancé avec `npm run dev` dans ce repo).
 
@@ -146,6 +169,7 @@ Règles vérifiées au déploiement : identifiants `[a-z0-9-]`, 64 caractères a
 |---|---|
 | `GET /api/slops/<slug>/leaderboards/<id>?build=&limit=` | un classement, tous builds confondus ou pour un build, 10 lignes par défaut (100 au plus). |
 | `GET /api/slops/<slug>/goals` | la progression des objectifs communautaires. |
+| `GET /api/slops/<slug>/me/activity?anon_id=` | l'historique du joueur, groupé par build (celui de la barre). Un joueur connecté reçoit le sien, anonymes rattachés compris ; sinon `anon_id` (l'identifiant du SDK) est obligatoire. |
 | `GET /api/slops/<slug>/credits` | le générique. |
 | `GET /api/slops/<slug>` | le slop, ses builds et le manifeste courant. |
 

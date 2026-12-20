@@ -8,8 +8,8 @@
  * 3. deploys it exactly like `.github/workflows/deploy.yml`: `npm run build`, then
  *    `scripts/deploy.sh` (commits.json, tar, curl);
  * 4. plays to 100 drops in Chromium as a logged-in member, then checks the events in `events.db`,
- *    the leaderboard, the goals and the credits (in the API and on the end screen), and the save
- *    export/import.
+ *    the leaderboard, the goals and the credits (in the API and on the end screen), and the
+ *    slop-cafe bar: update check, save export/import/reset, history.
  *
  * Run it with `npm run test:e2e` (needs `npm ci --prefix examples/demo-clicker` and
  * `npx playwright install chromium`).
@@ -380,18 +380,37 @@ describe('demo-clicker, from deploy to end credits', () => {
     expect(raw.events).toHaveLength(1);
   });
 
-  it('exports and imports the save as JSON', async () => {
-    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
+  it('shows the meta bar above the game: update check, save, history', async () => {
+    // Playwright's CSS locators go through the bar's open shadow root.
+    const bar = page.locator('#slop-cafe-bar .bar');
+    await bar.waitFor();
+    await bar.locator('.update', { hasText: 'à jour' }).waitFor();
+    expect(await page.evaluate(() => document.documentElement.style.paddingTop)).toBe('34px');
+
+    // The export button uses the game's own format, through Slop.registerSave().
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      bar.getByRole('button', { name: 'Exporter' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(`${SLUG}-${hash.slice(0, 7)}.save.json`);
     const savePath = await download.path();
-    const save = JSON.parse(await readFile(savePath, 'utf8')) as { drops: number; cups: number };
+    const save = JSON.parse(await readFile(savePath, 'utf8'));
     expect(save).toMatchObject({ version: 1, drops: 100, cups: 1 });
 
-    await page.click('#restart');
-    expect(await page.textContent('#drops')).toBe('0');
+    await bar.getByRole('button', { name: 'Historique' }).click();
+    const dialog = page.locator('#slop-cafe-bar [role="dialog"]');
+    await dialog.locator('.build li', { hasText: 'Partie terminée' }).waitFor();
+    expect(await dialog.locator('.who').textContent()).toContain(MEMBER.username);
+    await dialog.getByRole('button', { name: 'Fermer' }).click();
+
+    page.once('dialog', (confirm) => void confirm.accept());
+    await bar.getByRole('button', { name: 'Réinitialiser' }).click();
+    await page.locator('#drops', { hasText: /^0$/ }).waitFor();
     expect(await page.isHidden('#end')).toBe(true);
 
-    await page.setInputFiles('#import', savePath);
-    await page.locator('#save-status', { hasText: 'Sauvegarde importée' }).waitFor();
+    // Import, through the game's importSave(): back to the full cup.
+    await bar.locator('input[type="file"]').setInputFiles(savePath);
+    await bar.locator('.status', { hasText: 'Sauvegarde importée' }).waitFor();
     expect(await page.textContent('#drops')).toBe('100');
 
     // The save survives a reload (localStorage).

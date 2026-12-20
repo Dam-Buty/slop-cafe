@@ -46,6 +46,7 @@ export function createEventsModule(services: Services): EventsModule {
   return {
     router: createEventsRouter({
       events: services.events,
+      community: services.community,
       stats: createStrictStats(deps),
       apiReadToken: services.config.apiReadToken,
       // Off the request path: the response does not wait for goals to be computed.

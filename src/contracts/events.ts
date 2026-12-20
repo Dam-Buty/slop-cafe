@@ -180,6 +180,33 @@ export interface EventQuery {
   limit?: number;
 }
 
+/** Parameters of {@link EventStore.playerActivity}. */
+export interface PlayerActivityQuery {
+  slop: string;
+  player: PlayerId;
+  /** Highlights (`milestone`, `score`, `game_completed`) kept per build, newest first. Default 50. */
+  highlightsPerBuild?: number;
+}
+
+/** Core event types listed one by one in {@link PlayerBuildActivity.highlights}. */
+export const HIGHLIGHT_EVENT_TYPES = ['milestone', 'score', 'game_completed'] as const;
+
+/** What one player did in one build. */
+export interface PlayerBuildActivity {
+  build: string;
+  /** Visible play time, the sum of the `heartbeat` events. */
+  played_s: number;
+  /** Number of `session_start` events. */
+  sessions: number;
+  /** Server time of the player's first and last event in this build (ms since epoch). */
+  first_at: number;
+  last_at: number;
+  /** Number of events of each type, `heartbeat` and `session_start` included. */
+  counts: Partial<Record<EventType, number>>;
+  /** The latest `milestone`, `score` and `game_completed` events, newest first. */
+  highlights: SlopEvent[];
+}
+
 /** Parameters of a leaderboard computation. Usually built from a {@link LeaderboardDefinition}. */
 export interface LeaderboardQuery {
   slop: string;
@@ -253,6 +280,14 @@ export interface EventStore {
    * players **are** included. Returns 0 when no event matches.
    */
   aggregate(query: AggregateQuery): Promise<number>;
+
+  /**
+   * What one player did in one slop, grouped by build (the meta bar's history). The player is
+   * resolved through anonymous links like leaderboards: a member sees the events of the anonymous
+   * ids they claimed, and a claimed anonymous id sees its member's. Builds are ordered by the
+   * player's last event, most recent first.
+   */
+  playerActivity(query: PlayerActivityQuery): Promise<PlayerBuildActivity[]>;
 
   /**
    * Records that `anonymousId` (an SDK id) belongs to the Discord user `memberId`. Idempotent.

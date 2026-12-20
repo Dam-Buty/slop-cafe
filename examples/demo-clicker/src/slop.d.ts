@@ -19,9 +19,27 @@ interface SlopCredit {
   commits: number;
 }
 
+/** The game's save, for the meta bar's buttons. */
+interface SlopSaveHandlers {
+  /** The save as text (JSON with a version number). */
+  export(): string | Promise<string>;
+  /** Loads an exported save, converting old versions; throws with a readable message if it can't. */
+  import(text: string): void | Promise<void>;
+  /** Starts over from scratch (the bar asks the player to confirm first). */
+  reset(): void | Promise<void>;
+}
+
 interface SlopSdk {
-  /** Reads slop and build from `/play/:slug/b/:hash/`, sends `session_start`, starts the heartbeat. */
-  init(options?: { slop?: string; build?: string; endpoint?: string }): Promise<void>;
+  /**
+   * Reads slop and build from `/play/:slug/b/:hash/`, sends `session_start`, starts the heartbeat,
+   * and shows the meta bar above the game (`bar: false` to do without).
+   */
+  init(options?: {
+    slop?: string;
+    build?: string;
+    endpoint?: string;
+    bar?: boolean;
+  }): Promise<void>;
   /** Queues an event: a core type (`milestone`, `score`, `game_completed`…) or a custom `x.…` one. */
   event(type: string, payload?: Record<string, unknown>): void;
   player(): SlopPlayer;
@@ -31,6 +49,8 @@ interface SlopSdk {
   flush(): Promise<void>;
   /** Redirects to the Discord login, then back here. */
   login(): void;
+  /** Plugs the game's save into the meta bar (export, import, reset). */
+  registerSave(handlers: SlopSaveHandlers): void;
 }
 
 interface Window {
