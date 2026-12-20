@@ -131,21 +131,3 @@ button:disabled {
   background: var(--accent);
   color: var(--bg);
 }
-
-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-  margin-top: 2rem;
-}
-
-footer .note {
-  flex-basis: 100%;
-  margin: 0;
-}
-
-.import input {
-  display: block;
-  margin-top: 0.25rem;
-}

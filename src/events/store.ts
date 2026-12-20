@@ -14,11 +14,14 @@ import {
   ANONYMOUS_PLAYER_PREFIX,
   type EventQuery,
   type EventStore,
+  HIGHLIGHT_EVENT_TYPES,
   type IncomingEvent,
   isAnonymousPlayer,
   type JsonObject,
   type LeaderboardQuery,
   type LeaderboardRow,
+  type PlayerActivityQuery,
+  type PlayerBuildActivity,
   type PlayerId,
   type SlopEvent,
 } from '../contracts/events.js';
@@ -29,6 +32,10 @@ export const MAX_QUERY_LIMIT = 1000;
 /** Default and maximum number of rows of one {@link EventStore.leaderboard}. */
 export const DEFAULT_LEADERBOARD_LIMIT = 10;
 export const MAX_LEADERBOARD_LIMIT = 1000;
+
+/** Default and maximum number of highlights per build in {@link EventStore.playerActivity}. */
+export const DEFAULT_HIGHLIGHTS_PER_BUILD = 50;
+export const MAX_HIGHLIGHTS_PER_BUILD = 500;
 
 /** Allowed payload field: keys of `[A-Za-z0-9_-]`, separated by dots (`duration_s`, `stats.liters`). */
 export const FIELD_PATTERN = /^[A-Za-z0-9_-]{1,64}(?:\.[A-Za-z0-9_-]{1,64}){0,7}$/;
@@ -47,6 +54,16 @@ interface EventRow {
   ts: number;
   received_at: number;
   payload: string;
+}
+
+interface TypeTotalRow {
+  build: string;
+  type: string;
+  count: number;
+  first_at: number;
+  last_at: number;
+  last_id: string;
+  played_s: number;
 }
 
 /**
@@ -237,6 +254,86 @@ export class SqliteEventStore implements EventStore {
       )
       .get(params);
     return Number(row?.value ?? 0);
+  }
+
+  async playerActivity(query: PlayerActivityQuery): Promise<PlayerBuildActivity[]> {
+    // The raw ids of the player: the member, and every anonymous id they claimed. Resolved first, so
+    // that the queries below can use the `events_player` index.
+    const resolved =
+      this.db
+        .prepare<[string], { member_id: string }>(
+          'SELECT member_id FROM player_links WHERE anonymous_id = ?',
+        )
+        .get(query.player)?.member_id ?? query.player;
+    const ids = [
+      resolved,
+      ...this.db
+        .prepare<[string], { anonymous_id: string }>(
+          'SELECT anonymous_id FROM player_links WHERE member_id = ?',
+        )
+        .all(resolved)
+        .map((row) => row.anonymous_id),
+    ];
+    const players = ids.map(() => '?').join(', ');
+
+    const totals = this.db
+      .prepare<(string | number)[], TypeTotalRow>(
+        `SELECT build, type, COUNT(*) AS count, MIN(received_at) AS first_at,
+                MAX(received_at) AS last_at, MAX(id) AS last_id,
+                TOTAL(CASE WHEN type = 'heartbeat' THEN json_extract(payload, '$.played_s') END)
+                  AS played_s
+         FROM events WHERE slop = ? AND player IN (${players})
+         GROUP BY build, type`,
+      )
+      .all(query.slop, ...ids);
+    if (totals.length === 0) return [];
+
+    const perBuild = clamp(
+      query.highlightsPerBuild ?? DEFAULT_HIGHLIGHTS_PER_BUILD,
+      1,
+      MAX_HIGHLIGHTS_PER_BUILD,
+    );
+    const types = HIGHLIGHT_EVENT_TYPES.map(() => '?').join(', ');
+    const highlights = this.db
+      .prepare<(string | number)[], EventRow>(
+        `SELECT id, slop, build, player, type, ts, received_at, payload FROM (
+           SELECT *, ROW_NUMBER() OVER (PARTITION BY build ORDER BY id DESC) AS position
+           FROM events WHERE slop = ? AND player IN (${players}) AND type IN (${types})
+         ) WHERE position <= ? ORDER BY id DESC`,
+      )
+      .all(query.slop, ...ids, ...HIGHLIGHT_EVENT_TYPES, perBuild);
+
+    const builds = new Map<string, PlayerBuildActivity>();
+    const lastIds = new Map<string, string>();
+    for (const row of totals) {
+      if (row.last_id > (lastIds.get(row.build) ?? '')) lastIds.set(row.build, row.last_id);
+      let activity = builds.get(row.build);
+      if (!activity) {
+        activity = {
+          build: row.build,
+          played_s: 0,
+          sessions: 0,
+          first_at: row.first_at,
+          last_at: row.last_at,
+          counts: {},
+          highlights: [],
+        };
+        builds.set(row.build, activity);
+      }
+      activity.counts[row.type as SlopEvent['type']] = row.count;
+      activity.first_at = Math.min(activity.first_at, row.first_at);
+      activity.last_at = Math.max(activity.last_at, row.last_at);
+      if (row.type === 'heartbeat') activity.played_s = Number(row.played_s);
+      if (row.type === 'session_start') activity.sessions = row.count;
+    }
+    for (const row of highlights) {
+      builds
+        .get(row.build)
+        ?.highlights.push({ ...row, payload: JSON.parse(row.payload) as JsonObject } as SlopEvent);
+    }
+    // ULIDs sort by reception, even within one millisecond.
+    const last = (activity: PlayerBuildActivity) => lastIds.get(activity.build) ?? '';
+    return [...builds.values()].sort((a, b) => (last(a) < last(b) ? 1 : -1));
   }
 
   async linkAnonymousPlayer(anonymousId: PlayerId, memberId: PlayerId): Promise<void> {

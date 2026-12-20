@@ -30,10 +30,12 @@ import type {
   IncomingEvent,
   LeaderboardQuery,
   LeaderboardRow,
+  PlayerActivityQuery,
+  PlayerBuildActivity,
   PlayerId,
   SlopEvent,
 } from '../contracts/events.js';
-import { isAnonymousPlayer } from '../contracts/events.js';
+import { HIGHLIGHT_EVENT_TYPES, isAnonymousPlayer } from '../contracts/events.js';
 
 /** In-memory {@link CommunityRepo}. */
 export class InMemoryCommunityRepo implements CommunityRepo {
@@ -280,6 +282,44 @@ export class InMemoryEventStore implements EventStore {
         return values.reduce((sum, v) => sum + v, 0);
       }
     }
+  }
+
+  async playerActivity(query: PlayerActivityQuery): Promise<PlayerBuildActivity[]> {
+    const player = this.resolve(query.player);
+    const perBuild = query.highlightsPerBuild ?? 50;
+    const builds = new Map<string, PlayerBuildActivity>();
+    // Newest first, by insertion: ids generated in the same millisecond are not ordered.
+    const events = this.events
+      .filter((e) => e.slop === query.slop && this.resolve(e.player) === player)
+      .reverse();
+    for (const event of events) {
+      let activity = builds.get(event.build);
+      if (!activity) {
+        activity = {
+          build: event.build,
+          played_s: 0,
+          sessions: 0,
+          first_at: event.received_at,
+          last_at: event.received_at,
+          counts: {},
+          highlights: [],
+        };
+        builds.set(event.build, activity);
+      }
+      activity.counts[event.type] = (activity.counts[event.type] ?? 0) + 1;
+      activity.first_at = Math.min(activity.first_at, event.received_at);
+      activity.last_at = Math.max(activity.last_at, event.received_at);
+      if (event.type === 'heartbeat')
+        activity.played_s += readNumericField(event.payload, 'played_s') ?? 0;
+      if (event.type === 'session_start') activity.sessions += 1;
+      if (
+        (HIGHLIGHT_EVENT_TYPES as readonly string[]).includes(event.type) &&
+        activity.highlights.length < perBuild
+      ) {
+        activity.highlights.push(event);
+      }
+    }
+    return [...builds.values()].sort((a, b) => b.last_at - a.last_at);
   }
 
   async linkAnonymousPlayer(anonymousId: PlayerId, memberId: PlayerId): Promise<void> {

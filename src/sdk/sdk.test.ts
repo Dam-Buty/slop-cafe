@@ -2,8 +2,8 @@ import { gzipSync } from 'node:zlib';
 import { Window as HappyWindow } from 'happy-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp } from '../testing/index.js';
-import { buildSdk } from './build.js';
-import { SDK_BUNDLE } from './bundle.generated.js';
+import { buildBar, buildSdk } from './build.js';
+import { BAR_BUNDLE, SDK_BUNDLE } from './bundle.generated.js';
 import type { SlopSdk } from './client.js';
 
 const ORIGIN = 'https://slop-cafe.test';
@@ -16,12 +16,29 @@ afterEach(async () => {
 describe('the bundle', () => {
   it('is up to date with the sources (regenerate with `npx tsx src/sdk/build.ts`)', async () => {
     expect(SDK_BUNDLE).toBe(await buildSdk());
+    expect(BAR_BUNDLE).toBe(await buildBar());
   });
 
   it('weighs less than 5 KB minified', () => {
     const bytes = Buffer.byteLength(SDK_BUNDLE);
     const gzipped = gzipSync(SDK_BUNDLE).byteLength;
     expect(bytes, `sdk.js: ${bytes} bytes, ${gzipped} gzipped`).toBeLessThan(5 * 1024);
+  });
+
+  it('keeps the meta bar, loaded on its own, under 20 KB minified', () => {
+    const bytes = Buffer.byteLength(BAR_BUNDLE);
+    expect(bytes, `sdk-bar.js: ${bytes} bytes`).toBeLessThan(20 * 1024);
+  });
+});
+
+describe('GET /sdk-bar.js', () => {
+  it('serves the meta bar as JavaScript, like the SDK', async () => {
+    const { app } = createTestApp();
+    const res = await app.request('/sdk-bar.js');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
+    expect(res.headers.get('etag')).toMatch(/^".+"$/);
+    expect(await res.text()).toBe(BAR_BUNDLE);
   });
 });
 
@@ -65,6 +82,7 @@ describe('the bundle in a page', () => {
       'init',
       'login',
       'player',
+      'registerSave',
     ]);
     load();
     expect(win.Slop).toBe(slop);

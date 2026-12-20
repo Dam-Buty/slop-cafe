@@ -16,7 +16,7 @@
 import type { Slop } from './community.js';
 import type { CreditEntry } from './credits.js';
 import type { Decision, MessagePage, NewPoll, Poll } from './discussions.js';
-import type { EventType, IncomingEvent, PlayerId, SlopEvent } from './events.js';
+import type { EventType, IncomingEvent, JsonObject, PlayerId, SlopEvent } from './events.js';
 import type {
   CommunityGoalDefinition,
   LeaderboardDefinition,
@@ -153,6 +153,52 @@ export interface EventListResponse {
   events: SlopEvent[];
   /** Id of the last event if the page is full (pass it as `after`), otherwise null. */
   next_cursor: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Player history (meta bar)
+// ---------------------------------------------------------------------------
+
+/**
+ * Query of `GET /api/slops/:slug/me/activity`. A connected visitor gets their own history (with the
+ * anonymous ids they claimed); otherwise `anon_id`, the SDK's anonymous id, is required (400).
+ */
+export interface PlayerActivityQueryString {
+  anon_id?: PlayerId;
+}
+
+/** One build in {@link PlayerActivityResponse}. */
+export interface PlayerActivityBuild {
+  hash: string;
+  /** Null for a build the backend never deployed (a dev build, `0000000`). */
+  deployed_at: string | null;
+  notes: string | null;
+  /** `/play/:slug/b/:hash/`, or null for a build the backend never deployed. */
+  url: string | null;
+  /** True for the slop's current build. */
+  current: boolean;
+  /** Visible play time in this build, from the `heartbeat` events. */
+  played_s: number;
+  sessions: number;
+  /** Server time of the first and last event (ms since epoch). */
+  first_at: number;
+  last_at: number;
+  /**
+   * Events per type, most frequent first, `heartbeat` and `session_start` left out (they are
+   * `played_s` and `sessions`). `description` comes from the build's manifest for custom events.
+   */
+  counts: { type: EventType; count: number; description: string | null }[];
+  /** The latest `milestone`, `score` and `game_completed`, newest first (50 at most). */
+  highlights: { type: EventType; ts: number; received_at: number; payload: JsonObject }[];
+}
+
+/** `GET /api/slops/:slug/me/activity`: the visitor's history in a slop. 404 if the slop is unknown. */
+export interface PlayerActivityResponse {
+  slop: string;
+  player: { id: PlayerId; name: string | null; connected: boolean };
+  current_build: string | null;
+  /** Newest deployment first; builds the backend never deployed come last. */
+  builds: PlayerActivityBuild[];
 }
 
 // ---------------------------------------------------------------------------
@@ -315,6 +361,11 @@ export interface ApiRoutes {
   };
   /** L1. */
   'GET /api/slops/:slug/goals': { response: GoalsResponse };
+  /** L1. The meta bar's history. */
+  'GET /api/slops/:slug/me/activity': {
+    query: PlayerActivityQueryString;
+    response: PlayerActivityResponse;
+  };
   /** L4. */
   'GET /api/slops/:slug/credits': { response: CreditsResponse };
   /** L6. 302 to Discord. */
