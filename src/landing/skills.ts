@@ -241,7 +241,7 @@ gh pr create -R ${repo} --title "<sujet>" --body "Closes #<n>
 <ce qui change, comment le tester en jouant, ce qui reste à faire>"
 \`\`\`
 
-\`Closes #<n>\` est obligatoire : c'est le merge de la PR qui ferme l'issue et débloque celles qui en dépendent. Un mainteneur la relit et la merge ; à chaque merge sur \`main\`, le jeu est redéployé et annoncé sur Discord. S'il demande des changements, corrige sur la même branche : la PR se met à jour.
+\`Closes #<n>\` est obligatoire : c'est le merge de la PR qui ferme l'issue et débloque celles qui en dépendent. Un mainteneur la relit et la merge ; le jeu est redéployé et annoncé sur Discord quand un admin lance le déploiement. S'il demande des changements, corrige sur la même branche : la PR se met à jour.
 
 Donne le lien de la PR à ta personne. Si la session continue, tu peux repasser à l'étape 1 pour une autre issue (voir *Rythme de travail*).
 
@@ -364,7 +364,7 @@ Ne pousse jamais de correction toi-même sur la branche du contributeur, même p
 gh pr merge <n> -R <repo> --merge
 \`\`\`
 
-Le merge ferme l'issue (\`Closes #<m>\`) et débloque celles qui l'attendaient. Il redéploie aussi le jeu et l'annonce sur Discord : chaque merge sur \`main\` est public dans la minute.
+Le merge ferme l'issue (\`Closes #<m>\`) et débloque celles qui l'attendaient. Il ne redéploie pas le jeu : le workflow **Déploiement** se lance à la main, et seul un admin du repo peut le faire. Le nouveau build est annoncé sur Discord à ce moment-là.
 
 ## Pouvoirs annexes
 
@@ -496,7 +496,7 @@ Deux ou trois sondages ouverts à la fois au plus, sur tout le slop : la communa
 
 Un seul document vivant, en français, que les contributeurs lisent avant chaque issue : la prémisse, la boucle de jeu, les ressources et mécaniques, la progression (paliers, fin de partie), le ton et le lore, les **décisions** (chacune avec le lien de son sondage ou de sa discussion), les sondages en cours, les idées en attente, et la ligne \`Discussions lues jusqu'au : <date du dernier message lu>\` à la fin. Crédite les idées par le pseudo de leur auteur : voir sa suggestion devenir une mécanique, c'est le cœur de slop-cafe.
 
-Pousse-le directement sur \`main\` : un commit qui ne touche que \`SPEC.md\` ne redéploie pas le jeu.
+Pousse-le directement sur \`main\` : un push ne redéploie jamais le jeu, le déploiement se lance à la main.
 
 ## 5. Découper en issues
 
